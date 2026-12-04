@@ -94,6 +94,8 @@ frrk8s:
     repository: quay.io/metallb/frr-k8s
     # -- The frr-k8s image tag. If not set, defaults to the chart appVersion.
     tag:
+    # -- Optional frr-k8s image digest (e.g. sha256:abc...). Appended as repository:tag@digest.
+    digest:
     # -- The frr-k8s image pull policy.
     pullPolicy:
   ## @param controller.updateStrategy.type FRR-K8s controller daemonset strategy type
@@ -200,6 +202,8 @@ frrk8s:
       repository: quay.io/frrouting/frr
       # -- The FRR image tag.
       tag: 10.6.2
+      # -- Optional FRR image digest (e.g. sha256:abc...). Appended as repository:tag@digest.
+      digest:
       # -- The FRR image pull policy.
       pullPolicy:
     # -- Bind address for FRR metrics.

@@ -68,7 +68,7 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
-        image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}
+        image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.image.digest }}@{{ . }}{{- end }}
         {{- if .Values.frrk8s.image.pullPolicy }}
         imagePullPolicy: {{ .Values.frrk8s.image.pullPolicy }}
         {{- end }}
