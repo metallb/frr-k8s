@@ -398,7 +398,7 @@
       ]
     },
     "statusCleaner": {
-      "description": "Statuscleaner Deployment scheduling configuration",
+      "description": "Statuscleaner Deployment scheduling and resource configuration",
       "type": "object",
       "properties": {
         "nodeSelector": {
@@ -428,6 +428,16 @@
           ]
         },
         "affinity": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resources": {
           "anyOf": [
             {
               "type": "object"
