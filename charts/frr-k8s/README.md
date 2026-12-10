@@ -99,6 +99,7 @@ Kubernetes: `>= 1.19.0-0`
 | rbac.create | bool | `true` | Specifies whether to install and use RBAC rules. |
 | statusCleaner.affinity | object | `nil` | Affinity for statuscleaner pod assignment. When null, inherits frrk8s.affinity. |
 | statusCleaner.nodeSelector | object | `{}` | Node selector for statuscleaner pod assignment. |
+| statusCleaner.resources | object | `nil` | Resource requests and limits for the statuscleaner container. When null, inherits frrk8s.resources. |
 | statusCleaner.tolerateMaster | bool | `nil` | Tolerate master nodes for statuscleaner pod scheduling. When null, inherits frrk8s.tolerateMaster. |
 | statusCleaner.tolerations | list | `nil` | Tolerations for statuscleaner pod assignment. When null, inherits frrk8s.tolerations. |
 | tls.cipherSuites | string | `""` | Comma-separated list of TLS cipher suites. If empty, uses Go defaults. Only applies to TLS 1.2. |
