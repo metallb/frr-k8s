@@ -16,7 +16,7 @@ tls:
   curvePreferences: ""
   # -- Minimum TLS version (VersionTLS12 or VersionTLS13). Defaults to VersionTLS13.
   minVersion: ""
-  # -- The name of the secret to be mounted in the pods to provide TLS certificates for metrics endpoints. If not present, a self-signed certificate is auto-generated.
+  # -- The name of the secret to be mounted in the pods to provide TLS certificates for metrics endpoints. If empty, a self-signed certificate is auto-generated, which is meant for development and testing only. Setting a secret does not make Prometheus verify its certificate: for the ServiceMonitor created by this chart that is configured separately in `prometheus.serviceMonitor.tlsConfig`, which skips the verification by default.
   metricsTLSSecret: ""
 
 rbac:
@@ -56,9 +56,21 @@ prometheus:
     additionalLabels: {}
     # -- Optional additional annotations for the controller serviceMonitor.
     annotations: {}
-    ## Optional TLS configuration for the controller serviceMonitor, in case secure metrics are enabled.
+    ## TLS configuration for the serviceMonitor endpoints, in the Prometheus
+    ## Operator tlsConfig format. It is independent of tls.metricsTLSSecret:
+    ## when a certificate is provided there, set insecureSkipVerify to false
+    ## here and, if the certificate is not signed by a CA that Prometheus
+    ## already trusts or is not valid for the address of the node, add what
+    ## Prometheus needs to verify it, for example:
+    ##   tlsConfig:
+    ##     insecureSkipVerify: false
+    ##     serverName: <a name the certificate is valid for>
+    ##     ca:
+    ##       secret:
+    ##         name: <secret with the CA certificate, in the namespace of the ServiceMonitor>
+    ##         key: ca.crt
     tlsConfig:
-      # -- Disables SSL certificate verification
+      # -- Disables the verification of the certificate of the metrics endpoints in the ServiceMonitor created by this chart. This is needed with the auto-generated self-signed certificate, which cannot be verified. When a certificate is provided via `tls.metricsTLSSecret`, it is not verified either unless this is set to `false`. Prometheus then checks the certificate against its default trust store and the address it scrapes, which is the address of the node: set `ca` (or `caFile`) and `serverName` in `prometheus.serviceMonitor.tlsConfig` if the certificate needs a different CA or name.
       insecureSkipVerify: true
 
     # -- Job label for scrape target.
