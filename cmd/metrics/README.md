@@ -30,3 +30,9 @@ inventory. On 0, the BGP and EVPN collectors omit their other series, while the 
 collector still exports session state when only its counter read failed.
 
 Remote VTEPs are L2-only because FRR reports `"n/a"` for L3.
+
+## Profiling
+
+`--pprof-bind-address` serves the Go `net/http/pprof` endpoints on their own
+listener, matching the flag the controller takes. It is empty by default, which
+leaves them off; `0` also disables them.

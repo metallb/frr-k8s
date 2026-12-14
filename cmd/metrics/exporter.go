@@ -8,6 +8,7 @@ import (
 	stdlog "log"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"time"
 
@@ -38,6 +39,7 @@ var (
 	tlsCipherSuites     = flag.String("tls-cipher-suites", "", "Comma-separated list of TLS cipher suites. If empty, uses Go defaults.")
 	tlsCurvePreferences = flag.String("tls-curve-preferences", "", "Comma-separated list of numeric CurveID values (see https://pkg.go.dev/crypto/tls#CurveID). If empty, uses Go defaults.")
 	tlsMinVersionFlag   = flag.String("tls-min-version", "", "Minimum TLS version (VersionTLS12 or VersionTLS13). If empty, defaults to VersionTLS13.")
+	pprofBindAddress    = flag.String("pprof-bind-address", "", "The address the pprof endpoints bind to, empty or \"0\" to disable them. pprof is served over plain HTTP without authentication and exposes sensitive information, so bind it to localhost or an otherwise protected address.")
 )
 
 func main() {
@@ -60,6 +62,11 @@ func main() {
 	}
 	mux.Handle(*metricsPath, metricsHandler)
 	mux.Handle("/livez", liveness.Handler(vtysh.Run, logger))
+
+	if err := servePprof(*pprofBindAddress, logger); err != nil {
+		level.Error(logger).Log("msg", "failed to start pprof server", "error", err)
+		os.Exit(1)
+	}
 
 	tlsOpt, err := tlsconfig.OptFor(*tlsCipherSuites, *tlsCurvePreferences, *tlsMinVersionFlag)
 	if err != nil {
@@ -85,6 +92,39 @@ func main() {
 		level.Error(logger).Log("error", err)
 		os.Exit(1)
 	}
+}
+
+func servePprof(addr string, logger log.Logger) error {
+	if addr == "" || addr == "0" {
+		return nil
+	}
+
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listening on %s: %w", addr, err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 3 * time.Second,
+	}
+
+	level.Info(logger).Log("msg", "Starting pprof server", "address", listener.Addr().String())
+
+	go func() {
+		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
+			level.Error(logger).Log("msg", "pprof server failed", "error", err)
+		}
+	}()
+
+	return nil
 }
 
 func newMetricsHandler(disableAuth bool) (http.Handler, error) {
