@@ -289,6 +289,79 @@ var _ = ginkgo.Describe("Logging", func() {
 			ginkgo.Entry("logs with info level when logLevel is set to info", "info"),
 		)
 	})
+
+	ginkgo.Context("for the reloader", func() {
+		ginkgo.It("does not log the password of a neighbor", func() {
+			// The reloader logs the statements it applies wrapping the
+			// long ones over several lines: the password must be long
+			// enough to end up on a line of its own.
+			const password = "Zx9qLm4Tn7Vb2Kc8Hd3Jf6Gs1Pw5Ry0UZx9qLm4Tn7Vb2Kc8Hd3Jf6Gs1Pw5Ry0U"
+			secret := corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "neighsecret",
+					Namespace: k8s.FRRK8sNamespace,
+				},
+				Type: corev1.SecretTypeBasicAuth,
+				Data: map[string][]byte{
+					"password": []byte(password),
+				},
+			}
+			config := frrk8sv1beta1.FRRConfiguration{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test",
+					Namespace: k8s.FRRK8sNamespace,
+				},
+				Spec: frrk8sv1beta1.FRRConfigurationSpec{
+					BGP: frrk8sv1beta1.BGPConfig{
+						Routers: []frrk8sv1beta1.Router{
+							{
+								ASN: 64515,
+								Neighbors: []frrk8sv1beta1.Neighbor{
+									{
+										ASN:     123,
+										Address: "192.168.5.1",
+										PasswordSecret: frrk8sv1beta1.SecretReference{
+											Name:      secret.Name,
+											Namespace: secret.Namespace,
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			}
+
+			sleepForMetav1Granularity()
+			beforeUpdateTime := metav1.Now()
+			ginkgo.By("Creating FRRConfiguration")
+			err := updater.Update([]corev1.Secret{secret}, config)
+			Expect(err).NotTo(HaveOccurred())
+
+			ginkgo.By("Checking the reloader logs")
+			reloaderLogs := func(pod *corev1.Pod) string {
+				logs, err := e2ek8s.PodLogsSinceTime(cs, pod, k8s.FRRReloaderContainerName, &beforeUpdateTime)
+				Expect(err).NotTo(HaveOccurred())
+
+				return fmt.Sprintf("%s/%s/%s:\n%s", pod.Namespace, pod.Name, k8s.FRRReloaderContainerName, logs)
+			}
+			for _, pod := range frrk8sPods {
+				Eventually(func() string {
+					return reloaderLogs(pod)
+				}, pollingTimeout, pollingInterval).Should(And(
+					ContainSubstring("neighbor 192.168.5.1 password <retracted>"),
+					Not(ContainSubstring(password)),
+				))
+			}
+			Consistently(func() string {
+				res := ""
+				for _, pod := range frrk8sPods {
+					res += reloaderLogs(pod)
+				}
+				return res
+			}, 5*time.Second, pollingInterval).ShouldNot(ContainSubstring(password))
+		})
+	})
 })
 
 // sleepForMetav1Granularity waits to avoid log timestamp pollution due to metav1.Now() granularity.
