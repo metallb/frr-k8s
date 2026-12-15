@@ -9,6 +9,11 @@ cleanup() {
   exit
 }
 
+# Keep in sync with secretRegex in internal/frr/redact.go.
+redact_secrets() {
+  LC_ALL=C sed -E 's/(^|[^[:alnum:]_])(password|key-string)[[:blank:]]+[^[:blank:]].*/\1\2 <retracted>/Ig'
+}
+
 reload_frr() {
   flock 200
   echo "Caught SIGHUP and acquired lock! Reloading FRR.."
@@ -17,16 +22,16 @@ reload_frr() {
   kill_sleep
 
   echo "Checking the configuration file syntax"
-  if ! python3 /usr/lib/frr/frr-reload.py --test --stdout "$FILE_TO_RELOAD" >"$LAST_ERROR_FILE" 2>&1 | sed 's/password.*/password <retracted>/g'; then
+  if ! python3 /usr/lib/frr/frr-reload.py --test --stdout "$FILE_TO_RELOAD" >"$LAST_ERROR_FILE" 2>&1; then
     echo "Syntax error spotted: aborting.. $SECONDS seconds"
-    cat "$LAST_ERROR_FILE" | sed 's/password.*/password <retracted>/g'
+    cat "$LAST_ERROR_FILE" | redact_secrets
     echo -n "$(date +%s) failure"  > "$STATUSFILE"
     save_status
     return
   fi
 
   echo "Applying the configuration file"
-  if ! python3 /usr/lib/frr/frr-reload.py --reload --overwrite --stdout "$FILE_TO_RELOAD" 2>&1 | sed 's/password.*/password <retracted>/g'; then
+  if ! python3 /usr/lib/frr/frr-reload.py --reload --overwrite --stdout "$FILE_TO_RELOAD" 2>&1 | redact_secrets; then
     echo "Failed to fully apply configuration file $SECONDS seconds"
     echo -n "$(date +%s) failure"  > "$STATUSFILE"
     save_status

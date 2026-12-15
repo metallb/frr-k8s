@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -26,7 +28,8 @@ func configWithPassword() *Config {
 				},
 			},
 		},
-		ExtraConfig: "router bgp 65000\n neighbor 10.0.0.3 password " + secretPassword + "\n",
+		ExtraConfig: "router bgp 65000\n neighbor 10.0.0.3 password " + secretPassword + "\n" +
+			"key chain kc1\n key 1\n  key-string " + secretPassword + "\n",
 	}
 }
 
@@ -42,8 +45,10 @@ func TestRedacted(t *testing.T) {
 	if strings.Contains(red.ExtraConfig, secretPassword) {
 		t.Fatalf("expected ExtraConfig password to be redacted, got %q", red.ExtraConfig)
 	}
-	if !strings.Contains(red.ExtraConfig, "password "+redactedPassword) {
-		t.Fatalf("expected ExtraConfig to contain the placeholder, got %q", red.ExtraConfig)
+	for _, expected := range []string{"neighbor 10.0.0.3 password " + redactedPassword, "key-string " + redactedPassword} {
+		if !strings.Contains(red.ExtraConfig, expected) {
+			t.Fatalf("expected ExtraConfig to contain %q, got %q", expected, red.ExtraConfig)
+		}
 	}
 	if cfg.Routers[0].Neighbors[0].Password != secretPassword || !strings.Contains(cfg.ExtraConfig, secretPassword) {
 		t.Fatalf("original config must not be modified")
@@ -51,6 +56,101 @@ func TestRedacted(t *testing.T) {
 	if Redacted(nil) != nil {
 		t.Fatalf("expected nil for nil config")
 	}
+}
+
+func TestRedactSecrets(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      string
+		expected string
+	}{
+		{
+			name:     "password",
+			raw:      "foo\n password supersecret\n",
+			expected: "foo\n password <retracted>\n",
+		},
+		{
+			name:     "neighbor password keeps the rest of the config",
+			raw:      " neighbor 10.0.0.1 remote-as 65001\n neighbor 10.0.0.1 password supersecret\n neighbor 10.0.0.1 timers 3 9\n",
+			expected: " neighbor 10.0.0.1 remote-as 65001\n neighbor 10.0.0.1 password <retracted>\n neighbor 10.0.0.1 timers 3 9\n",
+		},
+		{
+			name:     "mixed case keyword, as quoted back by an FRR error",
+			raw:      "% Unknown command: neighbor 10.0.0.1 Password supersecret\n",
+			expected: "% Unknown command: neighbor 10.0.0.1 Password <retracted>\n",
+		},
+		{
+			name:     "key chain",
+			raw:      "key chain kc1\n key 1\n  key-string supersecret\n exit\n",
+			expected: "key chain kc1\n key 1\n  key-string <retracted>\n exit\n",
+		},
+		{
+			name:     "names containing the keyword are left alone",
+			raw:      " neighbor PASSWORD-PEERS peer-group\n neighbor PASSWORD-PEERS remote-as 65001\nservice password-encryption\n",
+			expected: " neighbor PASSWORD-PEERS peer-group\n neighbor PASSWORD-PEERS remote-as 65001\nservice password-encryption\n",
+		},
+		{
+			name:     "keyword without a value does not swallow the next line",
+			raw:      " neighbor 10.0.0.1 password\n neighbor 10.0.0.1 password \n neighbor 10.0.0.1 remote-as 65001\n",
+			expected: " neighbor 10.0.0.1 password\n neighbor 10.0.0.1 password \n neighbor 10.0.0.1 remote-as 65001\n",
+		},
+		{
+			name:     "tab separated value",
+			raw:      " neighbor 10.0.0.1 password\tsupersecret\n",
+			expected: " neighbor 10.0.0.1 password <retracted>\n",
+		},
+		{
+			name:     "only blanks separate the keyword from its value",
+			raw:      " neighbor 10.0.0.1 password\fsupersecret\n",
+			expected: " neighbor 10.0.0.1 password\fsupersecret\n",
+		},
+		{
+			name:     "non ASCII character before the keyword",
+			raw:      " neighbor \u00e9password supersecret\n",
+			expected: " neighbor \u00e9password <retracted>\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			redacted := RedactSecrets(tc.raw)
+			if redacted != tc.expected {
+				t.Fatalf("expected %q got %q", tc.expected, redacted)
+			}
+		})
+		// The reloader script carries its own copy of the pattern, which
+		// must behave the same.
+		t.Run(tc.name+", reloader script", func(t *testing.T) {
+			redacted := reloaderScriptRedact(t, tc.raw)
+			if redacted != tc.expected {
+				t.Fatalf("expected %q got %q", tc.expected, redacted)
+			}
+		})
+	}
+}
+
+// reloaderScriptRedact runs raw through the redact_secrets function of the
+// reloader script.
+func reloaderScriptRedact(t *testing.T, raw string) string {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not available")
+	}
+	script, err := os.ReadFile(filepath.Join("..", "..", "cmd", "reloader", "frr-reloader.sh"))
+	if err != nil {
+		t.Fatalf("failed to read the reloader script: %v", err)
+	}
+	function := regexp.MustCompile(`(?ms)^redact_secrets\(\) \{.*?^\}$`).Find(script)
+	if function == nil {
+		t.Fatalf("redact_secrets not found in the reloader script")
+	}
+	cmd := exec.Command(bash, "-c", string(function)+"\nredact_secrets")
+	cmd.Stdin = strings.NewReader(raw)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("failed to run redact_secrets: %v", err)
+	}
+	return string(out)
 }
 
 // TestReloadErrorLogsDoNotLeakPasswords exercises the template, writeConfig
