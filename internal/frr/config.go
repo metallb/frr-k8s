@@ -392,27 +392,37 @@ var reloadConfig = func() error {
 // generates and writes a valid FRR configuration file. If this completes
 // successfully it will also force FRR to reload that configuration file.
 func generateAndReloadConfigFile(config *Config) error {
-	l := logging.GetLogger()
-
 	filename, found := os.LookupEnv("FRR_CONFIG_FILE")
 	if found {
 		configFileName = filename
 	}
+	return generateAndReload(config, templateConfig, configFileName, reloadConfig)
+}
 
-	configString, err := templateConfig(config)
+// generateAndReload renders config with render, writes it to configFile and
+// calls reload. On every error path it logs the redacted config: the raw one
+// carries the plaintext neighbor passwords (inline or resolved from the
+// referenced secrets) and must never reach the logs.
+func generateAndReload(config *Config, render func(interface{}) (string, error), configFile string, reload func() error) error {
+	l := logging.GetLogger()
+	logError := func(cause string, err error) {
+		level.Error(l).Log("op", "reload", "error", err, "cause", cause, "config", Redacted(config))
+	}
+
+	configString, err := render(config)
 	if err != nil {
-		level.Error(l).Log("op", "reload", "error", err, "cause", "template", "config", config)
+		logError("template", err)
 		return err
 	}
-	err = writeConfig(configString, configFileName)
+	err = writeConfig(configString, configFile)
 	if err != nil {
-		level.Error(l).Log("op", "reload", "error", err, "cause", "writeConfig", "config", config)
+		logError("writeConfig", err)
 		return err
 	}
 
-	err = reloadConfig()
+	err = reload()
 	if err != nil {
-		level.Error(l).Log("op", "reload", "error", err, "cause", "reload", "config", config)
+		logError("reload", err)
 		return err
 	}
 	return nil

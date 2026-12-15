@@ -19,21 +19,7 @@ func dumpK8sConfigs(c frrk8sv1beta1.FRRConfigurationList) string {
 }
 
 func dumpFRRConfig(c *frr.Config) string {
-	toDump := *c
-	noPasswordRouters := make([]*frr.RouterConfig, 0, len(c.Routers))
-	for _, r := range toDump.Routers {
-		noPasswordNeighbors := make([]*frr.NeighborConfig, 0, len(r.Neighbors))
-		for _, n := range r.Neighbors {
-			n1 := *n
-			n1.Password = "<retracted>"
-			noPasswordNeighbors = append(noPasswordNeighbors, &n1)
-		}
-		r1 := *r
-		r1.Neighbors = noPasswordNeighbors
-		noPasswordRouters = append(noPasswordRouters, &r1)
-	}
-	toDump.Routers = noPasswordRouters
-	return dumpResource(toDump)
+	return dumpResource(frr.Redacted(c))
 }
 
 func dumpResource(i interface{}) string {
@@ -51,6 +37,7 @@ func sanitizedConfig(c frrk8sv1beta1.FRRConfiguration) frrk8sv1beta1.FRRConfigur
 			router.Neighbors[i].Password = "<retracted>"
 		}
 	}
+	res.Spec.Raw.Config = cleanPasswords(res.Spec.Raw.Config)
 	delete(res.Annotations, "kubectl.kubernetes.io/last-applied-configuration")
 
 	return *res
