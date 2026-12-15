@@ -9,9 +9,55 @@ cleanup() {
   exit
 }
 
-# Keep in sync with secretRegex in internal/frr/redact.go.
+# Blanks the secrets ("password ..." and "key-string ...") in the output of
+# frr-reload.py. Keep the pattern in sync with secretRegex in
+# internal/frr/redact.go.
+#
+# frr-reload.py logs the statements it applies with pprint, which wraps a long
+# configuration line over several quoted fragments, each on its own line:
+#
+#  'router bgp 65000\n'
+#  ' neighbor 2001:db8::1 password '
+#  'secret\n'
+#  'exit\n',
+#
+# Everything following the keyword up to the end of the configuration line is
+# part of the secret, so the fragments after a redacted one are dropped, up to
+# and including the one that ends the line.
 redact_secrets() {
-  LC_ALL=C sed -E 's/(^|[^[:alnum:]_])(password|key-string)[[:blank:]]+[^[:blank:]].*/\1\2 <retracted>/Ig'
+  python3 -I -c '
+import re
+import sys
+
+# Same pattern as secretRegex in internal/frr/redact.go: the keyword, a
+# separator and the value, up to the end of the line. The patterns work on
+# bytes, so that only ASCII letters and digits count as part of a word.
+SECRET = re.compile(rb"(?i)\b(password|key-string)[ \t]+[^ \t\n].*")
+# A fragment of a string wrapped by pprint: a quoted string, indented or
+# preceded by the opening of the enclosing container. \x27 and \x22 are the
+# single and the double quote.
+FRAGMENT = re.compile(rb"^[ \t\[({]+[\x27\x22]")
+# The fragment ending a configuration line: it ends with a newline (\n) and
+# the closing quote. pprint only splits a line after a blank, so no other
+# fragment can end with a backslash followed by n.
+LAST_FRAGMENT = re.compile(rb"\\n[\x27\x22][\])},]*$")
+
+in_secret = False
+for line in sys.stdin.buffer:
+    line = line.rstrip(b"\n")
+    if in_secret and FRAGMENT.search(line):
+        # The fragments following a redacted one hold the rest of the secret.
+        in_secret = not LAST_FRAGMENT.search(line)
+        continue
+    redacted = SECRET.sub(rb"\1 <retracted>", line)
+    in_secret = (
+        redacted != line
+        and bool(FRAGMENT.search(line))
+        and not LAST_FRAGMENT.search(line)
+    )
+    sys.stdout.buffer.write(redacted + b"\n")
+    sys.stdout.buffer.flush()
+'
 }
 
 reload_frr() {
