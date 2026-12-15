@@ -92,9 +92,7 @@ jobs:
           go-version-file: "go.mod"
           cache: true
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v8
-        with:
-          version: latest
+        run: make lint
 
   unit-tests:
     runs-on: ubuntu-22.04
