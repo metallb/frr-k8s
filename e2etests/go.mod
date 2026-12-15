@@ -2,7 +2,7 @@ module github.com/metallb/frrk8stests
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 replace (
 	github.com/metallb/frr-k8s => ../
