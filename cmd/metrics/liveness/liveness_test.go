@@ -13,6 +13,13 @@ import (
 )
 
 func TestLiveness(t *testing.T) {
+	const withoutBGP = `watchfrr global phase: Idle
+ Reading Configuration: no
+  mgmtd                Up
+  zebra                Up
+  bfdd                 Up
+  staticd              Up
+`
 	tests := []struct {
 		desc               string
 		vtyshRes           string
@@ -21,7 +28,7 @@ func TestLiveness(t *testing.T) {
 	}{
 		{
 			desc:               "regular",
-			vtyshRes:           " zebra bgpd watchfrr staticd bfdd\n",
+			vtyshRes:           withoutBGP + "  bgpd                 Up\n",
 			expectedStatusCode: http.StatusOK,
 		},
 		{
@@ -30,8 +37,18 @@ func TestLiveness(t *testing.T) {
 			expectedStatusCode: http.StatusInternalServerError,
 		},
 		{
-			desc:               "less daemons",
-			vtyshRes:           " zebra bgpd staticd bfdd\n",
+			desc:               "missing daemon",
+			vtyshRes:           withoutBGP,
+			expectedStatusCode: http.StatusNotFound,
+		},
+		{
+			desc:               "daemon down",
+			vtyshRes:           withoutBGP + "  bgpd Down\n",
+			expectedStatusCode: http.StatusNotFound,
+		},
+		{
+			desc:               "daemon unresponsive",
+			vtyshRes:           withoutBGP + "  bgpd Unresponsive\n      restart running, pid 283\n",
 			expectedStatusCode: http.StatusNotFound,
 		},
 	}
@@ -42,6 +59,9 @@ func TestLiveness(t *testing.T) {
 		t.Run(test.desc, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			vtysh := func(_ context.Context, args string) (string, error) {
+				if args != "show watchfrr" {
+					t.Fatalf("unexpected command %q", args)
+				}
 				return test.vtyshRes, test.vtyshError
 			}
 			handler := Handler(vtysh, logger)

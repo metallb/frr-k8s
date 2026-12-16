@@ -8,30 +8,28 @@ import (
 	"strings"
 
 	"github.com/go-kit/log"
+	"github.com/go-kit/log/level"
+	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-func Handler(frrCli func(context.Context, string) (string, error), logger log.Logger) http.Handler {
+func Handler(runWatchfrr func(context.Context, string) (string, error), logger log.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		res, err := frrCli(r.Context(), "show daemons")
+		res, err := runWatchfrr(r.Context(), "show watchfrr")
 		if err != nil {
-			http.Error(w, "failed to call show daemons", http.StatusInternalServerError)
-			logger.Log("failed to call show daemons", err)
+			http.Error(w, "failed to call show watchfrr", http.StatusInternalServerError)
+			level.Error(logger).Log("msg", "failed to call show watchfrr", "error", err)
 			return
 		}
-		expected := map[string]struct{}{
-			"bfdd":     {},
-			"bgpd":     {},
-			"staticd":  {},
-			"watchfrr": {},
-			"zebra":    {},
+		// The command succeeds even when a monitored daemon is down.
+		missing := sets.New("bfdd", "bgpd", "staticd", "zebra")
+		for line := range strings.Lines(res) {
+			fields := strings.Fields(line)
+			if len(fields) == 2 && fields[1] == "Up" {
+				missing.Delete(fields[0])
+			}
 		}
-
-		runningDaemons := strings.Split(strings.TrimSuffix(res, "\n"), " ")
-		for _, d := range runningDaemons {
-			delete(expected, d)
-		}
-		if len(expected) > 0 {
-			logger.Log("daemons not running. got: ", res, "missing: ", expected)
+		if len(missing) > 0 {
+			level.Error(logger).Log("msg", "FRR daemons not up", "daemons", strings.Join(sets.List(missing), ", "))
 			http.NotFound(w, r)
 		}
 	})
