@@ -9,6 +9,57 @@ cleanup() {
   exit
 }
 
+# Blanks the secrets ("password ..." and "key-string ...") in the output of
+# frr-reload.py. Keep the pattern in sync with secretRegex in
+# internal/frr/redact.go.
+#
+# frr-reload.py logs the statements it applies with pprint, which wraps a long
+# configuration line over several quoted fragments, each on its own line:
+#
+#  'router bgp 65000\n'
+#  ' neighbor 2001:db8::1 password '
+#  'secret\n'
+#  'exit\n',
+#
+# Everything following the keyword up to the end of the configuration line is
+# part of the secret, so the fragments after a redacted one are dropped, up to
+# and including the one that ends the line.
+redact_secrets() {
+  python3 -I -c '
+import re
+import sys
+
+# Same pattern as secretRegex in internal/frr/redact.go: the keyword, a
+# separator and the value, up to the end of the line. The patterns work on
+# bytes, so that only ASCII letters and digits count as part of a word.
+SECRET = re.compile(rb"(?i)(\b|\\[nrt]|\\x[0-9a-f]{2})(password|key-string)(?:[ \t\r]|\\[rt])+[^ \t\r\n].*")
+# A fragment of a string wrapped by pprint: a quoted string, indented or
+# preceded by the opening of the enclosing container. \x27 and \x22 are the
+# single and the double quote.
+FRAGMENT = re.compile(rb"^[ \t\[({]+[\x27\x22]")
+# The fragment ending a configuration line: it ends with a newline (\n) and
+# the closing quote. pprint only splits a line after a blank, so no other
+# fragment can end with a backslash followed by n.
+LAST_FRAGMENT = re.compile(rb"\\n[\x27\x22][\])},]*$")
+
+in_secret = False
+for line in sys.stdin.buffer:
+    line = line.rstrip(b"\n")
+    if in_secret and FRAGMENT.search(line):
+        # The fragments following a redacted one hold the rest of the secret.
+        in_secret = not LAST_FRAGMENT.search(line)
+        continue
+    redacted = SECRET.sub(rb"\1\2 <retracted>", line)
+    in_secret = (
+        redacted != line
+        and bool(FRAGMENT.search(line))
+        and not LAST_FRAGMENT.search(line)
+    )
+    sys.stdout.buffer.write(redacted + b"\n")
+    sys.stdout.buffer.flush()
+'
+}
+
 reload_frr() {
   flock 200
   echo "Caught SIGHUP and acquired lock! Reloading FRR.."
@@ -17,16 +68,16 @@ reload_frr() {
   kill_sleep
 
   echo "Checking the configuration file syntax"
-  if ! python3 /usr/lib/frr/frr-reload.py --test --stdout "$FILE_TO_RELOAD" >"$LAST_ERROR_FILE" 2>&1 | sed 's/password.*/password <retracted>/g'; then
+  if ! python3 /usr/lib/frr/frr-reload.py --test --stdout "$FILE_TO_RELOAD" >"$LAST_ERROR_FILE" 2>&1; then
     echo "Syntax error spotted: aborting.. $SECONDS seconds"
-    cat "$LAST_ERROR_FILE" | sed 's/password.*/password <retracted>/g'
+    cat "$LAST_ERROR_FILE" | redact_secrets
     echo -n "$(date +%s) failure"  > "$STATUSFILE"
     save_status
     return
   fi
 
   echo "Applying the configuration file"
-  if ! python3 /usr/lib/frr/frr-reload.py --reload --overwrite --stdout "$FILE_TO_RELOAD" 2>&1 | sed 's/password.*/password <retracted>/g'; then
+  if ! python3 /usr/lib/frr/frr-reload.py --reload --overwrite --stdout "$FILE_TO_RELOAD" 2>&1 | redact_secrets; then
     echo "Failed to fully apply configuration file $SECONDS seconds"
     echo -n "$(date +%s) failure"  > "$STATUSFILE"
     save_status

@@ -19,7 +19,6 @@ package controller
 import (
 	"context"
 	"reflect"
-	"regexp"
 
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -40,8 +39,6 @@ import (
 )
 
 // +kubebuilder:skip
-
-var passwordRegex = regexp.MustCompile(`password.*`)
 
 // FRRStateReconciler reconciles the FRRStatus object.
 type FRRStateReconciler struct {
@@ -145,6 +142,5 @@ func (r *FRRStateReconciler) SetupWithManager(mgr ctrl.Manager) error {
 }
 
 func cleanPasswords(toClean string) string {
-	cleaned := passwordRegex.ReplaceAllString(toClean, "password <retracted>")
-	return cleaned
+	return frr.RedactSecrets(toClean)
 }

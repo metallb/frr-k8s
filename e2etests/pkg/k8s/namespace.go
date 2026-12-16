@@ -13,6 +13,7 @@ const (
 	FRRK8SContainerName              = "controller"
 	FRRK8SStatusContainerName        = "frr-status"
 	FRRContainerName                 = "frr"
+	FRRReloaderContainerName         = "reloader"
 	FRRK8SStatusCleanerContainerName = "frr-k8s-statuscleaner"
 	FRRK8sConfigurationName          = "config"
 )
