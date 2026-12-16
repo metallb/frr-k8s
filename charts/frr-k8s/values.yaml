@@ -197,7 +197,7 @@ frrk8s:
       # -- The FRR image repository.
       repository: ghcr.io/ricky-rav/frr
       # -- The FRR image tag.
-      tag: stable-10.8-pr24893-b7dc14a6d3
+      tag: stable-10.8-pr24932-7227fedda4
       # -- The FRR image pull policy.
       pullPolicy:
     # -- Bind address for FRR metrics.
