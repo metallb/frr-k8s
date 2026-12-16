@@ -3,16 +3,16 @@
 package liveness
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	"github.com/go-kit/log"
-	"github.com/metallb/frr-k8s/cmd/metrics/vtysh"
 )
 
-func Handler(frrCli vtysh.Cli, logger log.Logger) http.Handler {
+func Handler(frrCli func(context.Context, string) (string, error), logger log.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		res, err := frrCli("show daemons")
+		res, err := frrCli(r.Context(), "show daemons")
 		if err != nil {
 			http.Error(w, "failed to call show daemons", http.StatusInternalServerError)
 			logger.Log("failed to call show daemons", err)

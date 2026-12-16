@@ -3,13 +3,13 @@
 package liveness
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
-	"github.com/metallb/frr-k8s/internal/logging"
+	"github.com/go-kit/log"
 )
 
 func TestLiveness(t *testing.T) {
@@ -36,16 +36,12 @@ func TestLiveness(t *testing.T) {
 		},
 	}
 
-	if err := logging.InitWithWriter(os.Stdout); err != nil {
-		t.Fatalf("failed to create logger %v", err)
-	}
-	logger := logging.GetLogger()
-	logger.SetLogLevel(logging.LevelError)
+	logger := log.NewNopLogger()
 	req := httptest.NewRequest(http.MethodGet, "/livez", nil)
 	for _, test := range tests {
 		t.Run(test.desc, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			vtysh := func(args string) (string, error) {
+			vtysh := func(_ context.Context, args string) (string, error) {
 				return test.vtyshRes, test.vtyshError
 			}
 			handler := Handler(vtysh, logger)
@@ -56,5 +52,23 @@ func TestLiveness(t *testing.T) {
 				t.Errorf("status code %d different from expected %d", res.StatusCode, test.expectedStatusCode)
 			}
 		})
+	}
+}
+
+func TestProbeCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/livez", nil)
+	run := func(ctx context.Context, _ string) (string, error) {
+		cancel()
+		if ctx.Err() != context.Canceled {
+			t.Fatal("request cancellation did not reach vtysh")
+		}
+		return "", ctx.Err()
+	}
+	w := httptest.NewRecorder()
+	Handler(run, log.NewNopLogger()).ServeHTTP(w, req)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("canceled probe returned %d", w.Code)
 	}
 }
