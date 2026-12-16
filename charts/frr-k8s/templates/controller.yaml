@@ -165,7 +165,7 @@ spec:
       initContainers:
         # Copies the initial config files with the right permissions to the shared volume.
         - name: cp-frr-files
-          image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}
+          image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.frr.image.digest }}@{{ . }}{{- end }}
           securityContext:
             runAsUser: 100
             runAsGroup: 101
@@ -181,7 +181,7 @@ spec:
           {{- end }}
         # Copies the reloader to the shared volume between the speaker and reloader.
         - name: cp-reloader
-          image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}
+          image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.image.digest }}@{{ . }}{{- end }}
           command: ["/bin/sh", "-c", "cp -f /frr-reloader.sh /etc/frr_reloader/"]
           volumeMounts:
             - name: reloader
@@ -192,7 +192,7 @@ spec:
           {{- end }}
         # Copies the metrics exporter
         - name: cp-metrics
-          image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}
+          image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.image.digest }}@{{ . }}{{- end }}
           command: ["/bin/sh", "-c", "cp -f /frr-metrics /etc/frr_metrics/"]
           volumeMounts:
             - name: metrics
@@ -202,7 +202,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
         - name: cp-frr-status
-          image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}
+          image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.image.digest }}@{{ . }}{{- end }}
           command: ["/bin/sh", "-c", "cp -f /frr-status /etc/frr_status/"]
           volumeMounts:
             - name: frr-status
@@ -214,7 +214,7 @@ spec:
       shareProcessNamespace: true
       containers:
       - name: controller
-        image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}
+        image: {{ .Values.frrk8s.image.repository }}:{{ .Values.frrk8s.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.image.digest }}@{{ . }}{{- end }}
         {{- if .Values.frrk8s.image.pullPolicy }}
         imagePullPolicy: {{ .Values.frrk8s.image.pullPolicy }}
         {{- end }}
@@ -310,7 +310,7 @@ spec:
         securityContext:
           {{- toYaml .Values.frrk8s.frr.securityContext | nindent 10 }}
         {{- end }}
-        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}
+        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.frr.image.digest }}@{{ . }}{{- end }}
         {{- if .Values.frrk8s.frr.image.pullPolicy }}
         imagePullPolicy: {{ .Values.frrk8s.frr.image.pullPolicy }}
         {{- end }}
@@ -353,7 +353,7 @@ spec:
           periodSeconds: {{ .Values.frrk8s.startupProbe.periodSeconds }}
         {{- end }}
       - name: reloader
-        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}
+        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.frr.image.digest }}@{{ . }}{{- end }}
         {{- if .Values.frrk8s.frr.image.pullPolicy }}
         imagePullPolicy: {{ .Values.frrk8s.frr.image.pullPolicy }}
         {{- end }}
@@ -370,7 +370,7 @@ spec:
           {{- toYaml . | nindent 12 }}
         {{- end }}
       - name: frr-metrics
-        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}
+        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.frr.image.digest }}@{{ . }}{{- end }}
         command: ["/etc/frr_metrics/frr-metrics"]
         args:
           - --metrics-port={{ .Values.frrk8s.frr.secureMetricsPort }}
@@ -433,7 +433,7 @@ spec:
             valueFrom:
               fieldRef:
                 fieldPath: metadata.name
-        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}
+        image: {{ .Values.frrk8s.frr.image.repository }}:{{ .Values.frrk8s.frr.image.tag | default .Chart.AppVersion }}{{- with .Values.frrk8s.frr.image.digest }}@{{ . }}{{- end }}
         volumeMounts:
           - mountPath: /var/run/frr
             name: frr-sockets

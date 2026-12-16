@@ -30,6 +30,7 @@ Kubernetes: `>= 1.19.0-0`
 | frrk8s.disableCertRotation | bool | `false` | Specifies whether the cert rotator works as part of the webhook. |
 | frrk8s.frr.acceptIncomingBGPConnections | bool | `false` | Allow FRR to accept incoming BGP connections. |
 | frrk8s.frr.dockerStartPath | string | `"/usr/lib/frr/docker-start"` | Path to the docker-start script inside the FRR container. Override this when using an FRR image (e.g. Docker Hardened Images) that places docker-start at a different location. |
+| frrk8s.frr.image.digest | string | `nil` | Optional FRR image digest (e.g. sha256:abc...). Appended as repository:tag@digest. |
 | frrk8s.frr.image.pullPolicy | string | `nil` | The FRR image pull policy. |
 | frrk8s.frr.image.repository | string | `"quay.io/frrouting/frr"` | The FRR image repository. |
 | frrk8s.frr.image.tag | string | `"10.6.2"` | The FRR image tag. |
@@ -42,6 +43,7 @@ Kubernetes: `>= 1.19.0-0`
 | frrk8s.frrMetrics.resources | object | `{}` | Resource limits and requests for the FRR metrics container. |
 | frrk8s.frrStatus.pollInterval | string | `"2m"` | Polling interval for FRR status updates. |
 | frrk8s.frrStatus.resources | object | `{}` | Resource limits and requests for the FRR status container. |
+| frrk8s.image.digest | string | `nil` | Optional frr-k8s image digest (e.g. sha256:abc...). Appended as repository:tag@digest. |
 | frrk8s.image.pullPolicy | string | `nil` | The frr-k8s image pull policy. |
 | frrk8s.image.repository | string | `"quay.io/metallb/frr-k8s"` | The frr-k8s image repository. |
 | frrk8s.image.tag | string | `nil` | The frr-k8s image tag. If not set, defaults to the chart appVersion. |
