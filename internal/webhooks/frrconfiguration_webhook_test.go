@@ -263,6 +263,128 @@ func TestValidateFRRConfiguration(t *testing.T) {
 			failValidate: false,
 			warnings:     []string{"disableMP is deprecated, is ignored and will be removed in a future release"},
 		},
+		{
+			desc:   "warning when a cleartext password is set",
+			before: &existingConfig,
+			config: &v1beta1.FRRConfiguration{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-config",
+					Namespace: TestNamespace,
+				},
+				Spec: v1beta1.FRRConfigurationSpec{
+					BGP: v1beta1.BGPConfig{
+						Routers: []v1beta1.Router{
+							{
+								Neighbors: []v1beta1.Neighbor{
+									{
+										ASN:      65002,
+										Address:  "192.168.111.1",
+										Password: "password",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			isNew: true,
+			expected: &v1beta1.FRRConfigurationList{
+				Items: []v1beta1.FRRConfiguration{
+					{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "test-config",
+							Namespace: TestNamespace,
+						},
+						Spec: v1beta1.FRRConfigurationSpec{
+							BGP: v1beta1.BGPConfig{
+								Routers: []v1beta1.Router{
+									{
+										Neighbors: []v1beta1.Neighbor{
+											{
+												ASN:      65002,
+												Address:  "192.168.111.1",
+												Password: "password",
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			failValidate: false,
+			warnings:     []string{cleartextPasswordWarning},
+		},
+		{
+			desc:   "no warning when the password comes from a secret",
+			before: &existingConfig,
+			config: &v1beta1.FRRConfiguration{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-config",
+					Namespace: TestNamespace,
+				},
+				Spec: v1beta1.FRRConfigurationSpec{
+					BGP: v1beta1.BGPConfig{
+						Routers: []v1beta1.Router{
+							{
+								Neighbors: []v1beta1.Neighbor{
+									{
+										ASN:            65002,
+										Address:        "192.168.111.1",
+										PasswordSecret: v1beta1.SecretReference{Name: "my-secret", Namespace: TestNamespace},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			isNew: true,
+			expected: &v1beta1.FRRConfigurationList{
+				Items: []v1beta1.FRRConfiguration{
+					{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "test-config",
+							Namespace: TestNamespace,
+						},
+						Spec: v1beta1.FRRConfigurationSpec{
+							BGP: v1beta1.BGPConfig{
+								Routers: []v1beta1.Router{
+									{
+										Neighbors: []v1beta1.Neighbor{
+											{
+												ASN:            65002,
+												Address:        "192.168.111.1",
+												PasswordSecret: v1beta1.SecretReference{Name: "my-secret", Namespace: TestNamespace},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			failValidate: false,
+			warnings:     nil,
+		},
+		{
+			desc: "warning when an update sets a cleartext password on a later neighbor",
+			before: &v1beta1.FRRConfiguration{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-config",
+					Namespace: TestNamespace,
+				},
+			},
+			config: cleartextPasswordOnLastNeighbor.DeepCopy(),
+			isNew:  false,
+			expected: &v1beta1.FRRConfigurationList{
+				Items: []v1beta1.FRRConfiguration{*cleartextPasswordOnLastNeighbor.DeepCopy()},
+			},
+			failValidate: false,
+			warnings:     []string{cleartextPasswordWarning},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.desc, func(t *testing.T) {
@@ -287,6 +409,9 @@ func TestValidateFRRConfiguration(t *testing.T) {
 			}
 			if test.failValidate && err == nil {
 				t.Fatalf("test %s failed, expecting error", test.desc)
+			}
+			if !test.failValidate && err != nil {
+				t.Fatalf("test %s failed, unexpected error: %v", test.desc, err)
 			}
 
 			if !cmp.Equal(test.warnings, warnings) {
@@ -321,4 +446,29 @@ func TestSelectorCacheRetainsPerNodeSelectors(t *testing.T) {
 	if got := selectorCache.Len(); got != nodes {
 		t.Fatalf("selector cache holds %d selectors, want %d", got, nodes)
 	}
+}
+
+var cleartextPasswordOnLastNeighbor = v1beta1.FRRConfiguration{
+	ObjectMeta: metav1.ObjectMeta{
+		Name:      "test-config",
+		Namespace: TestNamespace,
+	},
+	Spec: v1beta1.FRRConfigurationSpec{
+		BGP: v1beta1.BGPConfig{
+			Routers: []v1beta1.Router{
+				{
+					Neighbors: []v1beta1.Neighbor{
+						{ASN: 65002, Address: "192.168.111.1"},
+					},
+				},
+				{
+					VRF: "red",
+					Neighbors: []v1beta1.Neighbor{
+						{ASN: 65002, Address: "192.168.111.2"},
+						{ASN: 65002, Address: "192.168.111.3", Password: "password"},
+					},
+				},
+			},
+		},
+	},
 }
