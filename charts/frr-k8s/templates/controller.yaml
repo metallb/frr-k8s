@@ -339,6 +339,7 @@ spec:
           httpGet:
             path: /livez
             port: {{ .Values.frrk8s.frr.secureMetricsPort }}
+            host: 127.0.0.1
             scheme: HTTPS
           periodSeconds: {{ .Values.frrk8s.livenessProbe.periodSeconds }}
           failureThreshold: {{ .Values.frrk8s.livenessProbe.failureThreshold }}
@@ -348,6 +349,7 @@ spec:
           httpGet:
             path: /livez
             port: {{ .Values.frrk8s.frr.secureMetricsPort }}
+            host: 127.0.0.1
             scheme: HTTPS
           failureThreshold: {{ .Values.frrk8s.startupProbe.failureThreshold }}
           periodSeconds: {{ .Values.frrk8s.startupProbe.periodSeconds }}
@@ -375,6 +377,7 @@ spec:
         args:
           - --metrics-port={{ .Values.frrk8s.frr.secureMetricsPort }}
           - --metrics-bind-address=0.0.0.0
+          - --livez-loopback-only
           {{- if .Values.tls.metricsTLSSecret }}
           - --tls-cert-file=/etc/metrics/tls.crt
           - --tls-private-key-file=/etc/metrics/tls.key

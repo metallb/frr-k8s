@@ -55,6 +55,7 @@ spec:
         args:
         - --metrics-port=9141
         - --metrics-bind-address=0.0.0.0
+        - --livez-loopback-only
         ports:
         - containerPort: 9141
           name: frrmetricshttps
