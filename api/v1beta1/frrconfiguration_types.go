@@ -149,7 +149,12 @@ type Neighbor struct {
 	Port *uint16 `json:"port,omitempty"`
 
 	// Password to be used for establishing the BGP session.
+	// The value is stored in cleartext in the FRRConfiguration and is readable
+	// by anyone who can read the resource.
 	// Password and PasswordSecret are mutually exclusive.
+	//
+	// Deprecated: Use PasswordSecret instead. This field will be removed in a future release.
+	//
 	// +optional
 	Password string `json:"password,omitempty"`
 

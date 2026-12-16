@@ -158,6 +158,10 @@ func validateConfig(frrConfig *v1beta1.FRRConfiguration) ([]string, error) {
 		warnings = append(warnings, "disableMP is deprecated, is ignored and will be removed in a future release")
 	}
 
+	if containsCleartextPassword(frrConfig.Spec.BGP.Routers) {
+		warnings = append(warnings, cleartextPasswordWarning)
+	}
+
 	existingFRRConfigurations, err := getFRRConfigurations()
 	if err != nil {
 		return warnings, err
@@ -245,6 +249,19 @@ func containsDisableMP(routers []v1beta1.Router) bool {
 		for _, n := range r.Neighbors {
 			//nolint:staticcheck // DisableMP is deprecated but still supported for backward compatibility
 			if n.DisableMP {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+const cleartextPasswordWarning = "password is deprecated: it is stored in cleartext in the FRRConfiguration, use passwordSecret instead"
+
+func containsCleartextPassword(routers []v1beta1.Router) bool {
+	for _, r := range routers {
+		for _, n := range r.Neighbors {
+			if n.Password != "" {
 				return true
 			}
 		}

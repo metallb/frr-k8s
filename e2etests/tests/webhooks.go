@@ -3,6 +3,9 @@
 package tests
 
 import (
+	"bytes"
+	"context"
+
 	"github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -15,7 +18,10 @@ import (
 	frrconfig "go.universe.tf/e2etest/pkg/frr/config"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	clientset "k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var _ = ginkgo.Describe("Webhooks", func() {
@@ -406,5 +412,58 @@ var _ = ginkgo.Describe("Webhooks", func() {
 			err := updater.Update([]corev1.Secret{}, cfg)
 			Expect(err).NotTo(HaveOccurred())
 		})
+
+		ginkgo.DescribeTable("Cleartext neighbor password", func(neighbor frrk8sv1beta1.Neighbor, shouldWarn bool) {
+			warnings := &bytes.Buffer{}
+			restConfig := k8sclient.RestConfig()
+			restConfig.WarningHandler = rest.NewWarningWriter(warnings, rest.WarningWriterOptions{})
+			scheme := runtime.NewScheme()
+			Expect(frrk8sv1beta1.AddToScheme(scheme)).To(Succeed())
+			cl, err := client.New(restConfig, client.Options{Scheme: scheme})
+			Expect(err).NotTo(HaveOccurred())
+
+			neighbor.ASN = 100
+			neighbor.Address = "1.2.3.4"
+			cfg := frrk8sv1beta1.FRRConfiguration{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "webhook-test",
+					Namespace: k8s.FRRK8sNamespace,
+				},
+				Spec: frrk8sv1beta1.FRRConfigurationSpec{
+					BGP: frrk8sv1beta1.BGPConfig{
+						Routers: []frrk8sv1beta1.Router{
+							{
+								ASN:       100,
+								Neighbors: []frrk8sv1beta1.Neighbor{neighbor},
+							},
+						},
+					},
+				},
+			}
+
+			err = cl.Create(context.Background(), &cfg)
+			Expect(err).NotTo(HaveOccurred())
+
+			deprecation := ContainSubstring("password is deprecated")
+			if shouldWarn {
+				Expect(warnings.String()).To(deprecation)
+				return
+			}
+			Expect(warnings.String()).NotTo(deprecation)
+		},
+			ginkgo.Entry("Should warn when the password is set in cleartext",
+				frrk8sv1beta1.Neighbor{Password: "password"},
+				true,
+			),
+			ginkgo.Entry("Should not warn when the password comes from a secret",
+				frrk8sv1beta1.Neighbor{
+					PasswordSecret: frrk8sv1beta1.SecretReference{
+						Name:      "nonexisting",
+						Namespace: k8s.FRRK8sNamespace,
+					},
+				},
+				false,
+			),
+		)
 	})
 })
