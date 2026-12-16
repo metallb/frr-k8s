@@ -32,7 +32,7 @@ import sys
 # Same pattern as secretRegex in internal/frr/redact.go: the keyword, a
 # separator and the value, up to the end of the line. The patterns work on
 # bytes, so that only ASCII letters and digits count as part of a word.
-SECRET = re.compile(rb"(?i)\b(password|key-string)[ \t]+[^ \t\n].*")
+SECRET = re.compile(rb"(?i)(\b|\\[nrt]|\\x[0-9a-f]{2})(password|key-string)(?:[ \t\r]|\\[rt])+[^ \t\r\n].*")
 # A fragment of a string wrapped by pprint: a quoted string, indented or
 # preceded by the opening of the enclosing container. \x27 and \x22 are the
 # single and the double quote.
@@ -49,7 +49,7 @@ for line in sys.stdin.buffer:
         # The fragments following a redacted one hold the rest of the secret.
         in_secret = not LAST_FRAGMENT.search(line)
         continue
-    redacted = SECRET.sub(rb"\1 <retracted>", line)
+    redacted = SECRET.sub(rb"\1\2 <retracted>", line)
     in_secret = (
         redacted != line
         and bool(FRAGMENT.search(line))

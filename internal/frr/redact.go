@@ -13,13 +13,19 @@ const redactedPassword = "<retracted>"
 // forms are what FRR renders in its running configuration. The other casings
 // are rejected by FRR but can still show up in a user provided raw
 // configuration and in the errors FRR reports for it.
+//
+// Those errors are reported by frr-reload.py as the representation of a Python
+// bytes object, where a tab, a newline or a non ASCII byte is an escape
+// sequence (\t, \n, \xc3) that ends with a letter or a digit. Such a sequence
+// is accepted before the keyword, and \t or \r between the keyword and its
+// value: like a blank, a tab and a carriage return separate two words for FRR.
 // Keep in sync with redact_secrets in cmd/reloader/frr-reloader.sh.
-var secretRegex = regexp.MustCompile(`(?i)\b(password|key-string)[ \t]+[^ \t\n].*`)
+var secretRegex = regexp.MustCompile(`(?i)(\b|\\[nrt]|\\x[0-9a-f]{2})(password|key-string)(?:[ \t\r]|\\[rt])+[^ \t\r\n].*`)
 
 // RedactSecrets replaces the secrets found in a raw FRR configuration, or in
 // any FRR output quoting it, with a placeholder.
 func RedactSecrets(raw string) string {
-	return secretRegex.ReplaceAllString(raw, "${1} "+redactedPassword)
+	return secretRegex.ReplaceAllString(raw, "${1}${2} "+redactedPassword)
 }
 
 // Redacted returns a shallow copy of the config intended for logging only:

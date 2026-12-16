@@ -101,6 +101,21 @@ func TestRedactSecrets(t *testing.T) {
 			expected: " neighbor 10.0.0.1 password <retracted>\n",
 		},
 		{
+			name:     "carriage return separated value",
+			raw:      " neighbor 10.0.0.1 password\rsupersecret\n neighbor 10.0.0.1 timers 3 9\n",
+			expected: " neighbor 10.0.0.1 password <retracted>\n neighbor 10.0.0.1 timers 3 9\n",
+		},
+		{
+			name:     "value at the end of a CRLF line",
+			raw:      " neighbor 10.0.0.1 password supersecret\r\n neighbor 10.0.0.1 timers 3 9\r\n",
+			expected: " neighbor 10.0.0.1 password <retracted>\n neighbor 10.0.0.1 timers 3 9\r\n",
+		},
+		{
+			name:     "keyword without a value at the end of a CRLF line",
+			raw:      " neighbor 10.0.0.1 password\r\n neighbor 10.0.0.1 remote-as 65001\r\n",
+			expected: " neighbor 10.0.0.1 password\r\n neighbor 10.0.0.1 remote-as 65001\r\n",
+		},
+		{
 			name:     "only blanks separate the keyword from its value",
 			raw:      " neighbor 10.0.0.1 password\fsupersecret\n",
 			expected: " neighbor 10.0.0.1 password\fsupersecret\n",
@@ -109,6 +124,53 @@ func TestRedactSecrets(t *testing.T) {
 			name:     "non ASCII character before the keyword",
 			raw:      " neighbor \u00e9password supersecret\n",
 			expected: " neighbor \u00e9password <retracted>\n",
+		},
+		{
+			// frr-reload.py logs the stderr of vtysh as a Python bytes
+			// representation: a tab is the two characters \t.
+			name:     "syntax error, tab before the keyword",
+			raw:      `b"line 8: % Unknown command: \tkey-string supersecret\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: \tkey-string <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, tab between a word and the keyword",
+			raw:      `b"line 8: % Unknown command: neighbor 10.0.0.1\tPassword supersecret\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: neighbor 10.0.0.1\tPassword <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, carriage return before the keyword",
+			raw:      `b"line 8: % Unknown command: neighbor 10.0.0.1\rPassword supersecret\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: neighbor 10.0.0.1\rPassword <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, tab separated value",
+			raw:      `b"line 8: % Unknown command: neighbor 10.0.0.1 Password\tsupersecret\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: neighbor 10.0.0.1 Password <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, carriage return separated value",
+			raw:      `b"line 8: % Unknown command: neighbor 10.0.0.1 Password\rsupersecret\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: neighbor 10.0.0.1 Password <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, tabs and blanks before the value",
+			raw:      `b"line 8: % Unknown command: Password \t\t supersecret\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: Password <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, non ASCII bytes before the keyword",
+			raw:      `b"line 8: % Unknown command: \xc3\xa9password supersecret\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: \xc3\xa9password <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, keyword at the start of a line",
+			raw:      `b"processing failure: 11\nkey-string supersecret\n\n"` + "\n",
+			expected: `b"processing failure: 11\nkey-string <retracted>` + "\n",
+		},
+		{
+			name:     "syntax error, names containing the keyword are left alone",
+			raw:      `b"line 8: % Unknown command: \tneighbor xpassword peer-group\n\tservice password-encryption\n\n"` + "\n",
+			expected: `b"line 8: % Unknown command: \tneighbor xpassword peer-group\n\tservice password-encryption\n\n"` + "\n",
 		},
 	}
 	for _, tc := range tests {
