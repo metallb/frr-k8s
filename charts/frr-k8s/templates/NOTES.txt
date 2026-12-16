@@ -2,3 +2,15 @@ FRR-k8s is now running in the cluster.
 
 Now you can configure it via its CRs. Please refer to the frr-k8s official docs
 on how to use the CRs.
+{{- $tlsConfig := .Values.prometheus.serviceMonitor.tlsConfig }}
+{{- if and .Values.prometheus.serviceMonitor.enabled .Values.tls.metricsTLSSecret (kindIs "map" $tlsConfig) }}
+{{- if eq (toString (get $tlsConfig "insecureSkipVerify")) "true" }}
+
+WARNING: tls.metricsTLSSecret is set, but Prometheus does not verify its
+certificate because prometheus.serviceMonitor.tlsConfig.insecureSkipVerify is
+true. To have the certificate verified, set insecureSkipVerify to false. If the
+certificate is not signed by a CA that Prometheus already trusts, or is not
+valid for the address of the node, also set ca (or caFile) and serverName in
+prometheus.serviceMonitor.tlsConfig.
+{{- end }}
+{{- end }}

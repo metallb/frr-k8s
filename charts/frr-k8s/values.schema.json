@@ -197,7 +197,7 @@
           "type": "string"
         },
         "metricsTLSSecret": {
-          "description": "Secret name for metrics TLS certificates. If empty, self-signed certs are auto-generated.",
+          "description": "Secret name for metrics TLS certificates. If empty, self-signed certs are auto-generated (development and testing only). For the ServiceMonitor created by this chart, certificate verification by Prometheus is configured separately in prometheus.serviceMonitor.tlsConfig.",
           "type": "string"
         }
       }
@@ -398,7 +398,7 @@
       ]
     },
     "statusCleaner": {
-      "description": "Statuscleaner Deployment scheduling configuration",
+      "description": "Statuscleaner Deployment scheduling and resource configuration",
       "type": "object",
       "properties": {
         "nodeSelector": {
@@ -428,6 +428,16 @@
           ]
         },
         "affinity": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resources": {
           "anyOf": [
             {
               "type": "object"

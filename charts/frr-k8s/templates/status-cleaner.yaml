@@ -10,6 +10,10 @@
 {{- if kindIs "invalid" $statusCleanerTolerateMaster }}
   {{- $statusCleanerTolerateMaster = .Values.frrk8s.tolerateMaster }}
 {{- end }}
+{{- $statusCleanerResources := .Values.statusCleaner.resources }}
+{{- if kindIs "invalid" $statusCleanerResources }}
+  {{- $statusCleanerResources = .Values.frrk8s.resources }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -102,7 +106,7 @@ spec:
           periodSeconds: {{ .Values.frrk8s.readinessProbe.periodSeconds }}
           failureThreshold: {{ .Values.frrk8s.readinessProbe.failureThreshold }}
         {{- end }}
-        {{- with .Values.frrk8s.resources }}
+        {{- with $statusCleanerResources }}
         resources:
           {{- toYaml . | nindent 10 }}
         {{- end }}
