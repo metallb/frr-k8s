@@ -34,6 +34,7 @@ var (
 	metricsBindAddress  = flag.String("metrics-bind-address", "0.0.0.0", "The address the metric endpoint binds to; an IPv6 address goes without brackets")
 	metricsPath         = flag.String("metrics-path", "/metrics", "Path under which to expose metrics.")
 	disableMetricsAuth  = flag.Bool("disable-metrics-auth", false, "Serve metrics without Kubernetes authentication and authorization, e.g. outside a cluster. Anyone who can reach the listener can read them.")
+	livezLoopbackOnly   = flag.Bool("livez-loopback-only", false, "Serve /livez only to clients connecting from a loopback address and reply 403 to the others. Liveness probes must then target 127.0.0.1, so --metrics-bind-address must cover loopback, as the default does.")
 	tlsCertFile         = flag.String("tls-cert-file", "", "x509 certificate for HTTPS. If empty, a self-signed cert is auto-generated.")
 	tlsKeyFile          = flag.String("tls-private-key-file", "", "x509 private key matching --tls-cert-file.")
 	tlsCipherSuites     = flag.String("tls-cipher-suites", "", "Comma-separated list of TLS cipher suites. If empty, uses Go defaults.")
@@ -61,7 +62,11 @@ func main() {
 		os.Exit(1)
 	}
 	mux.Handle(*metricsPath, metricsHandler)
-	mux.Handle("/livez", liveness.Handler(vtysh.Run, logger))
+	livezHandler := liveness.Handler(vtysh.Run, logger)
+	if *livezLoopbackOnly {
+		livezHandler = liveness.LoopbackOnly(livezHandler)
+	}
+	mux.Handle("/livez", livezHandler)
 
 	if err := servePprof(*pprofBindAddress, logger); err != nil {
 		level.Error(logger).Log("msg", "failed to start pprof server", "error", err)
@@ -86,7 +91,7 @@ func main() {
 		TLSConfig:   tlsCfg,
 	}
 
-	level.Info(logger).Log("msg", "Starting exporter", "metricsPath", *metricsPath, "port", *metricsPort, "metricsAuthDisabled", *disableMetricsAuth)
+	level.Info(logger).Log("msg", "Starting exporter", "metricsPath", *metricsPath, "port", *metricsPort, "metricsAuthDisabled", *disableMetricsAuth, "livezLoopbackOnly", *livezLoopbackOnly)
 
 	if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
 		level.Error(logger).Log("error", err)

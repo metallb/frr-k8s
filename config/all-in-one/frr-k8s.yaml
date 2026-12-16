@@ -1772,6 +1772,7 @@ spec:
       - args:
         - --metrics-port=9141
         - --metrics-bind-address=0.0.0.0
+        - --livez-loopback-only
         command:
         - /etc/frr_metrics/frr-metrics
         image: quay.io/frrouting/frr:10.6.2

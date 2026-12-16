@@ -445,6 +445,12 @@ curl -k https://127.0.0.1:9141/metrics
 
 Anything that can reach the listener can then read the metrics. The default bind address `0.0.0.0` can cover both IPv4 and IPv6, so bind to loopback or a management address and restrict access with a firewall.
 
+## Liveness endpoint
+
+`frr-metrics` also serves `/livez` on the metrics port, which the liveness and startup probes of the `frr` container use to check that the FRR daemons are running. The kubelet cannot present credentials when probing, so `/livez` is not covered by the authentication and authorization applied to `/metrics`.
+
+With `--livez-loopback-only`, `/livez` is served only to clients connecting from a loopback address and any other client gets a `403`. This keeps the endpoint off the network; processes running on the node itself can still query it. The probes must then set `host: 127.0.0.1`, which works because the pod runs in the host network, and `--metrics-bind-address` must cover loopback, as the default `0.0.0.0` does. The manifests and the Helm chart in this repository enable the flag; it is off by default so that deployments whose probes still target the node address keep working.
+
 ## License
 
 Copyright 2023.
