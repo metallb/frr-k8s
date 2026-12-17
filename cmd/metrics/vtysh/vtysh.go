@@ -24,8 +24,14 @@ func RunContext(ctx context.Context, args string) (string, error) {
 	return run(ctx, "/usr/bin/vtysh", args)
 }
 
-func run(ctx context.Context, path, command string) (string, error) {
-	cmd := exec.CommandContext(ctx, path, "-c", command) //#nosec G204 -- args are hardcoded vtysh commands from within this package
+// RunWatchfrr connects only to watchfrr. Without -d, vtysh waits for
+// every connected daemon to answer "enable" before running the command.
+func RunWatchfrr(ctx context.Context, command string) (string, error) {
+	return run(ctx, "/usr/bin/vtysh", command, "-d", "watchfrr")
+}
+
+func run(ctx context.Context, path, command string, options ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, path, append(options, "-c", command)...) //#nosec G204 -- args are hardcoded vtysh commands from within this package
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

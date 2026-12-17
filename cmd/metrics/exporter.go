@@ -61,7 +61,7 @@ func main() {
 		os.Exit(1)
 	}
 	mux.Handle(*metricsPath, metricsHandler)
-	mux.Handle("/livez", liveness.Handler(vtysh.Run, logger))
+	mux.Handle("/livez", liveness.Handler(vtysh.RunWatchfrr, logger))
 
 	if err := servePprof(*pprofBindAddress, logger); err != nil {
 		level.Error(logger).Log("msg", "failed to start pprof server", "error", err)
