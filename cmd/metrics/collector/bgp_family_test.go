@@ -17,12 +17,20 @@ func TestCollectFamilyPrefixes(t *testing.T) {
 		switch command {
 		case "show bgp vrfs json":
 			return `{"vrfs":{"red":{}}}`, nil
-		case "show bgp vrf red neighbors json":
-			return `{"net1":{"addressFamilyInfo":{
-				"ipv4Unicast":{"sentPrefixCounter":0},
-				"ipv4Vpn":{"sentPrefixCounter":5,"acceptedPrefixCounter":7},
-				"l2VpnEvpn":{"acceptedPrefixCounter":11}
-			}}}`, nil
+		case "show bgp vrf all neighbors json":
+			return `{
+				"red": {
+					"vrfId": 3,
+					"vrfName": "red",
+					"net1": {
+						"addressFamilyInfo": {
+							"ipv4Unicast": {"sentPrefixCounter": 0},
+							"ipv4Vpn": {"sentPrefixCounter": 5, "acceptedPrefixCounter": 7},
+							"l2VpnEvpn": {"acceptedPrefixCounter": 11}
+						}
+					}
+				}
+			}`, nil
 		default:
 			return "", fmt.Errorf("unexpected command %q", command)
 		}

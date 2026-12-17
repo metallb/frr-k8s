@@ -4,6 +4,8 @@ package collector
 
 import (
 	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 	"text/template"
 
@@ -455,8 +457,11 @@ func TestCollect(t *testing.T) {
 			l := log.NewNopLogger()
 			collector := mocknewBGP(l)
 			cmdOutput := map[string]string{
-				"show bgp vrfs json":                  vrfVtysh,
-				"show bgp vrf default neighbors json": tc.vtyshOutput,
+				"show bgp vrfs json": vrfVtysh,
+				"show bgp vrf all neighbors json": `{
+					"default": ` + tc.vtyshOutput + `,
+					"red": {"vrfId":3,"vrfName":"red"}
+				}`,
 			}
 			collector.frrCli = func(args string) (string, error) {
 				res, ok := cmdOutput[args]
@@ -471,5 +476,34 @@ func TestCollect(t *testing.T) {
 				t.Errorf("expected no error but got %s", err)
 			}
 		})
+	}
+}
+
+func TestBGPSessionLabelsForSamePeerAcrossVRFs(t *testing.T) {
+	t.Parallel()
+
+	c := mocknewBGP(log.NewNopLogger())
+	c.frrCli = func(command string) (string, error) {
+		switch command {
+		case "show bgp vrfs json":
+			return `{"vrfs":{"default":{},"blue":{},"red":{}}}`, nil
+		case "show bgp vrf all neighbors json":
+			return `{
+				"default":{"vrfId":0,"vrfName":"default","192.0.2.1":{"bgpState":"Established"}},
+				"blue":{"vrfId":5,"vrfName":"blue","192.0.2.1":{"bgpState":"Idle"}},
+				"red":{"vrfId":6,"vrfName":"red"}
+			}`, nil
+		default:
+			return "", fmt.Errorf("unexpected command %q", command)
+		}
+	}
+	expected := `
+# HELP frrk8s_bgp_session_up BGP session state (1 is up, 0 is down)
+# TYPE frrk8s_bgp_session_up gauge
+frrk8s_bgp_session_up{peer="192.0.2.1",vrf="default"} 1
+frrk8s_bgp_session_up{peer="192.0.2.1",vrf="blue"} 0
+` + scrapeSuccessText("bgp", 1)
+	if err := testutil.CollectAndCompare(c, strings.NewReader(expected), "frrk8s_bgp_session_up", "frrk8s_scrape_success"); err != nil {
+		t.Fatal(err)
 	}
 }
