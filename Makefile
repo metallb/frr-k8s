@@ -98,6 +98,76 @@ docker-build: ## Build docker image with the k8s-frr.
 docker-push: ## Push docker image with the k8s-frr.
 	docker push ${IMG}
 
+CHART := charts/frr-k8s
+# Output directory for the chart packaged by `make helm-chart`.
+HELM_OUTPUT_DIR ?= build/helm
+HELM_STAGE_DIR := build/helm-stage
+# Controller image named by the chart: $(IMAGE_REGISTRY)/frr-k8s:$(IMAGE_TAG).
+# IMAGE_REGISTRY=localhost names an image in the local Docker image store.
+IMAGE_REGISTRY ?= localhost
+ifeq ($(origin IMAGE_TAG),undefined)
+IMAGE_TAG := $(shell git rev-parse --short=8 HEAD 2>/dev/null)
+endif
+HELM_REPO := $(patsubst %/,%,$(IMAGE_REGISTRY))/frr-k8s
+HELM_IMG := $(HELM_REPO):$(IMAGE_TAG)
+# Version of the packaged chart. The default is a pre-release of the chart's own
+# version, so the archive is never named like a released chart; set it to package
+# a release version.
+HELM_CHART_VERSION ?= $(shell $(YQ) '.version' $(CHART)/Chart.yaml)-dev-$(IMAGE_TAG)
+# FRR image used by the packaged chart, as repository:tag. Empty keeps the chart's own.
+HELM_FRR_IMG ?=
+# The tag is what follows a colon in the last path segment, so a registry port is not a tag.
+HELM_FRR_TAG := $(if $(findstring :,$(notdir $(HELM_FRR_IMG))),$(lastword $(subst :, ,$(notdir $(HELM_FRR_IMG)))))
+HELM_FRR_REPO := $(patsubst %:$(HELM_FRR_TAG),%,$(HELM_FRR_IMG))
+# Both directories must be one non-empty path without spaces, and the output must be
+# outside the staging directory, which is deleted after packaging.
+HELM_CHECK_VARS = $(if $(filter-out 1,$(BUILD)),$(error BUILD must be 1 or unset))$(foreach v,HELM_OUTPUT_DIR HELM_STAGE_DIR,$(if $(filter 1,$(words $($(v)))),,$(error $(v) must be one path without spaces)))$(if $(filter $(abspath $(HELM_STAGE_DIR)) $(abspath $(HELM_STAGE_DIR))/%,$(abspath $(HELM_OUTPUT_DIR))),$(error HELM_OUTPUT_DIR must be outside $(HELM_STAGE_DIR)))$(if $(IMAGE_REGISTRY),,$(error IMAGE_REGISTRY must not be empty))$(if $(IMAGE_TAG),,$(error IMAGE_TAG must not be empty))$(if $(HELM_FRR_IMG),$(if $(HELM_FRR_TAG),,$(error HELM_FRR_IMG needs a tag, e.g. quay.io/frrouting/frr:10.6.2)))
+# Platforms built with BUILD=1, e.g. linux/amd64,linux/arm64; empty builds for the
+# host platform only. Loading more than one platform into the local image store
+# needs Docker's containerd image store.
+PLATFORMS ?=
+HELM_BUILD_ARGS = -t $(HELM_IMG) \
+	--build-arg GIT_COMMIT=$$(git describe --dirty --always) \
+	--build-arg GIT_BRANCH=$$(git rev-parse --abbrev-ref HEAD)
+
+.PHONY: helm-chart
+# The chart in the source tree is not modified, and nothing is pushed.
+helm-chart: helm yq ## Package the chart for $(IMAGE_REGISTRY)/frr-k8s:$(IMAGE_TAG); BUILD=1 builds that image first.
+	$(HELM_CHECK_VARS)
+	@printf '%s\n' '$(HELM_CHART_VERSION)' | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?' \
+		|| { echo "HELM_CHART_VERSION '$(HELM_CHART_VERSION)' is not a valid chart version, e.g. 1.0.2 or 1.0.2-dev-abc123"; exit 1; }
+	@rm -f build/images
+ifeq ($(BUILD),1)
+ifeq ($(PLATFORMS),)
+	docker build $(HELM_BUILD_ARGS) .
+else
+	@case '$(PLATFORMS)' in *,*) docker info -f '{{ .DriverStatus }}' | grep -q io.containerd.snapshotter \
+		|| { echo "PLATFORMS=$(PLATFORMS) needs Docker's containerd image store to load a multi-platform image; enable it and retry"; exit 1; };; esac
+	docker buildx build --platform $(PLATFORMS) --load $(HELM_BUILD_ARGS) .
+endif
+	@mkdir -p build && printf '%s\n' $(HELM_IMG) > build/images
+endif
+	@rm -rf $(HELM_STAGE_DIR) && rm -f $(HELM_OUTPUT_DIR)/$(notdir $(CHART))-[0-9]*.tgz && mkdir -p $(HELM_STAGE_DIR) $(HELM_OUTPUT_DIR)
+	cp -R $(CHART) $(HELM_STAGE_DIR)/
+	REPO='$(HELM_REPO)' TAG='$(IMAGE_TAG)' \
+		$(YQ) -i '.frrk8s.image.repository = strenv(REPO) | .frrk8s.image.tag = strenv(TAG) | .frrk8s.image.tag style="double"' \
+		$(HELM_STAGE_DIR)/$(notdir $(CHART))/values.yaml
+	$(if $(HELM_FRR_IMG),FRR_REPO='$(HELM_FRR_REPO)' FRR_TAG='$(HELM_FRR_TAG)' \
+		$(YQ) -i '.frrk8s.frr.image.repository = strenv(FRR_REPO) | .frrk8s.frr.image.tag = strenv(FRR_TAG) | .frrk8s.frr.image.tag style="double"' \
+		$(HELM_STAGE_DIR)/$(notdir $(CHART))/values.yaml)
+	VERSION='$(HELM_CHART_VERSION)' $(YQ) -i '.version = strenv(VERSION) | .version style="double"' $(HELM_STAGE_DIR)/$(notdir $(CHART))/Chart.yaml
+	@out=$$($(HELM) template frr-k8s $(HELM_STAGE_DIR)/$(notdir $(CHART)) --namespace frr-k8s-system); \
+		grep -q 'image: $(HELM_IMG)$$' <<<"$$out" $(if $(HELM_FRR_IMG),&& grep -q 'image: $(HELM_FRR_IMG)$$' <<<"$$out") \
+		|| { echo "packaged chart does not use $(HELM_IMG)$(if $(HELM_FRR_IMG), and $(HELM_FRR_IMG))"; exit 1; }
+	$(HELM) package $(HELM_STAGE_DIR)/$(notdir $(CHART)) -d $(HELM_OUTPUT_DIR)
+	@rm -rf $(HELM_STAGE_DIR)
+	@echo "Chart $(HELM_CHART_VERSION) uses image $(HELM_IMG)"
+
+.PHONY: push-image
+push-image: ## Push the image built by `make helm-chart BUILD=1` without rebuilding it
+	@test -s build/images || { echo "no image to push; run make helm-chart BUILD=1 first"; exit 1; }
+	xargs -t -n1 docker push < build/images
+
 ##@ Deployment
 
 ifndef ignore-not-found
@@ -121,6 +191,7 @@ GINKGO ?= $(LOCALBIN)/ginkgo
 GOLANGCI_LINT ?= $(LOCALBIN)/golangci-lint
 ENVTEST ?= $(LOCALBIN)/setup-envtest
 HELM ?= $(LOCALBIN)/helm
+YQ ?= $(LOCALBIN)/yq
 KUBECONFIG_PATH ?= $(LOCALBIN)/kubeconfig
 APIDOCSGEN ?= $(LOCALBIN)/crd-ref-docs
 export KUBECONFIG=$(KUBECONFIG_PATH)
@@ -135,6 +206,7 @@ KIND_VERSION ?= v0.27.0
 KIND_CLUSTER_NAME ?= frr-k8s
 HELM_VERSION ?= v3.12.3
 HELM_DOCS_VERSION ?= v1.10.0
+YQ_VERSION ?= v4.54.3
 APIDOCSGEN_VERSION ?= v0.3.0
 
 .PHONY: install
@@ -226,6 +298,12 @@ helm: $(HELM) ## Download helm locally if necessary. If wrong version is install
 $(HELM): $(LOCALBIN)
 	test -s $(LOCALBIN)/helm && $(LOCALBIN)/helm version | grep -q $(HELM_VERSION) || \
 	USE_SUDO=false HELM_INSTALL_DIR=$(LOCALBIN) DESIRED_VERSION=$(HELM_VERSION) bash <(curl -s https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3)
+
+.PHONY: yq
+yq: $(YQ) ## Download yq locally if necessary. If wrong version is installed, it will be overwritten.
+$(YQ): $(LOCALBIN)
+	test -s $(LOCALBIN)/yq && $(LOCALBIN)/yq --version | grep -q $(YQ_VERSION) || \
+	GOBIN=$(LOCALBIN) go install github.com/mikefarah/yq/v4@$(YQ_VERSION)
 
 .PHONY: envtest
 envtest: $(ENVTEST) ## Download envtest-setup locally if necessary.
