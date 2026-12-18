@@ -2807,6 +2807,29 @@ func TestConversion(t *testing.T) {
 			err: nil,
 		},
 		{
+			name: "Sort and deduplicate prefixes and imports across configurations",
+			fromK8s: []v1beta1.FRRConfiguration{
+				{Spec: v1beta1.FRRConfigurationSpec{BGP: v1beta1.BGPConfig{Routers: []v1beta1.Router{
+					{ASN: 65010, Prefixes: []string{"10.0.3.0/24", "10.0.1.0/24", "2001:db8:2::/64"}, Imports: []v1beta1.Import{{VRF: "red"}}},
+					{ASN: 65011, VRF: "red"},
+				}}}},
+				{Spec: v1beta1.FRRConfigurationSpec{BGP: v1beta1.BGPConfig{Routers: []v1beta1.Router{
+					{ASN: 65010, Prefixes: []string{"10.0.2.0/24", "2001:db8:1::/64"}, Imports: []v1beta1.Import{{VRF: "blue"}}},
+					{ASN: 65012, VRF: "blue"},
+				}}}},
+				{Spec: v1beta1.FRRConfigurationSpec{BGP: v1beta1.BGPConfig{Routers: []v1beta1.Router{
+					{ASN: 65010, Prefixes: []string{"10.0.1.0/24", "2001:db8:2::/64"}, Imports: []v1beta1.Import{{VRF: "red"}}},
+					{ASN: 65011, VRF: "red"},
+				}}}},
+			},
+			expected: &frr.Config{Routers: []*frr.RouterConfig{
+				{MyASN: 65010, IPV4Prefixes: []string{"10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"},
+					IPV6Prefixes: []string{"2001:db8:1::/64", "2001:db8:2::/64"}, ImportVRFs: []string{"blue", "red"}},
+				{MyASN: 65012, VRF: "blue"},
+				{MyASN: 65011, VRF: "red"},
+			}},
+		},
+		{
 			name: "Multiple Routers import VRFs",
 			fromK8s: []v1beta1.FRRConfiguration{
 				{

@@ -111,15 +111,27 @@ func apiToFRR(resources ClusterResources, alwaysBlock []net.IPNet) (*frr.Config,
 				continue
 			}
 
-			curr, err = mergeRouterConfigs(curr, routerCfg)
+			curr, err = mergeRouterSettings(curr, routerCfg)
 			if err != nil {
 				return nil, err
 			}
 
+			curr.IPV4Prefixes = append(curr.IPV4Prefixes, routerCfg.IPV4Prefixes...)
+			curr.IPV6Prefixes = append(curr.IPV6Prefixes, routerCfg.IPV6Prefixes...)
+			curr.ImportVRFs = append(curr.ImportVRFs, routerCfg.ImportVRFs...)
 			routersForVRF[r.VRF] = curr
 		}
 	}
 
+	// Only the final router needs a sorted union of routes from all inputs.
+	for _, r := range routersForVRF {
+		slices.Sort(r.IPV4Prefixes)
+		r.IPV4Prefixes = slices.Compact(r.IPV4Prefixes)
+		slices.Sort(r.IPV6Prefixes)
+		r.IPV6Prefixes = slices.Compact(r.IPV6Prefixes)
+		slices.Sort(r.ImportVRFs)
+		r.ImportVRFs = slices.Compact(r.ImportVRFs)
+	}
 	if err := validateEVPN(routersForVRF); err != nil {
 		return nil, err
 	}
