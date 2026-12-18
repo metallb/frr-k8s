@@ -22,6 +22,16 @@ const (
 
 // Merges two router configs.
 func mergeRouterConfigs(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error) {
+	if _, err := mergeRouterSettings(r, toMerge); err != nil {
+		return nil, err
+	}
+	r.IPV4Prefixes = sets.List(sets.New(append(r.IPV4Prefixes, toMerge.IPV4Prefixes...)...))
+	r.IPV6Prefixes = sets.List(sets.New(append(r.IPV6Prefixes, toMerge.IPV6Prefixes...)...))
+	r.ImportVRFs = sets.List(sets.New(append(r.ImportVRFs, toMerge.ImportVRFs...)...))
+	return r, nil
+}
+
+func mergeRouterSettings(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error) {
 	err := routersAreCompatible(r, toMerge)
 	if err != nil {
 		return nil, err
@@ -30,10 +40,6 @@ func mergeRouterConfigs(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error)
 	if r.RouterID == "" {
 		r.RouterID = toMerge.RouterID
 	}
-
-	v4Prefixes := sets.New(append(r.IPV4Prefixes, toMerge.IPV4Prefixes...)...)
-	v6Prefixes := sets.New(append(r.IPV6Prefixes, toMerge.IPV6Prefixes...)...)
-	importVRFs := sets.New(append(r.ImportVRFs, toMerge.ImportVRFs...)...)
 
 	mergedNeighbors, err := mergeNeighborsLists(r.Neighbors, toMerge.Neighbors)
 	if err != nil {
@@ -45,9 +51,6 @@ func mergeRouterConfigs(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error)
 		return nil, fmt.Errorf("could not merge EVPN configuration for vrf %q, err: %w", r.VRF, err)
 	}
 
-	r.IPV4Prefixes = sets.List(v4Prefixes)
-	r.IPV6Prefixes = sets.List(v6Prefixes)
-	r.ImportVRFs = sets.List(importVRFs)
 	r.Neighbors = mergedNeighbors
 	r.EVPN = mergedEVPN
 
