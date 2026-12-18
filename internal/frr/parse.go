@@ -121,6 +121,7 @@ type BFDPeer struct {
 }
 
 type BFDPeerCounters struct {
+	Vrf                 string `json:"vrf"`
 	Peer                string `json:"peer"`
 	ControlPacketInput  int    `json:"control-packet-input"`
 	ControlPacketOutput int    `json:"control-packet-output"`
@@ -201,47 +202,55 @@ func ParseNeighbour(vtyshRes string) (*Neighbor, error) {
 	return nil, errors.New("no peers were returned")
 }
 
-// parseNeighbour takes the result of a show bgp neighbor
-// and parses the informations related to all the neighbours.
+// ParseNeighbours parses the peers in one VRF of "show bgp vrf all neighbors json".
 func ParseNeighbours(vtyshRes string) ([]*Neighbor, error) {
-	toParse := map[string]FRRNeighbor{}
-	err := json.Unmarshal([]byte(vtyshRes), &toParse)
-	if err != nil {
-		return nil, errors.Join(err, errors.New("failed to parse vtysh response"))
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(vtyshRes), &entries); err != nil {
+		return nil, fmt.Errorf("parsing BGP neighbors: %w", err)
+	}
+	if entries == nil {
+		return nil, errors.New("null BGP neighbor list")
 	}
 
-	res := make([]*Neighbor, 0)
-	for k, n := range toParse {
-		connected := true
-		if n.BgpState != bgpConnected {
-			connected = false
+	// FRR puts VRF metadata alongside IP and interface peer keys.
+	delete(entries, "vrfId")
+	delete(entries, "vrfName")
+
+	neighbors := make([]*Neighbor, 0, len(entries))
+	for peerID, raw := range entries {
+		var peer *FRRNeighbor
+		if err := json.Unmarshal(raw, &peer); err != nil {
+			return nil, fmt.Errorf("parsing neighbor %q: %w", peerID, err)
 		}
-		prefixSent := 0
-		prefixReceived := 0
-		for _, s := range n.AddressFamilyInfo {
-			if s.SentPrefixCounter != nil {
-				prefixSent += *s.SentPrefixCounter
+		if peer == nil {
+			return nil, fmt.Errorf("null neighbor %q", peerID)
+		}
+
+		var prefixSent, prefixReceived int
+		for _, family := range peer.AddressFamilyInfo {
+			if family.SentPrefixCounter != nil {
+				prefixSent += *family.SentPrefixCounter
 			}
-			if s.AcceptedPrefixCounter != nil {
-				prefixReceived += *s.AcceptedPrefixCounter
+			if family.AcceptedPrefixCounter != nil {
+				prefixReceived += *family.AcceptedPrefixCounter
 			}
 		}
-		res = append(res, &Neighbor{
-			ID:             k,
-			BGPState:       n.BgpState,
-			Connected:      connected,
-			LocalAS:        strconv.Itoa(n.LocalAs),
-			RemoteAS:       strconv.Itoa(n.RemoteAs),
+		neighbors = append(neighbors, &Neighbor{
+			ID:             peerID,
+			BGPState:       peer.BgpState,
+			Connected:      peer.BgpState == bgpConnected,
+			LocalAS:        strconv.Itoa(peer.LocalAs),
+			RemoteAS:       strconv.Itoa(peer.RemoteAs),
 			PrefixSent:     prefixSent,
 			PrefixReceived: prefixReceived,
-			Families:       n.AddressFamilyInfo,
-			Port:           n.PortForeign,
-			RemoteRouterID: n.RemoteRouterID,
-			MsgStats:       n.MsgStats,
-			BFDStatus:      n.BFDInfo.Status,
+			Families:       peer.AddressFamilyInfo,
+			Port:           peer.PortForeign,
+			RemoteRouterID: peer.RemoteRouterID,
+			MsgStats:       peer.MsgStats,
+			BFDStatus:      peer.BFDInfo.Status,
 		})
 	}
-	return res, nil
+	return neighbors, nil
 }
 
 // parseRoute takes the result of a show bgp ipv4 / ipv6

@@ -4,6 +4,8 @@ package collector
 
 import (
 	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 	"text/template"
 
@@ -201,19 +203,15 @@ func TestBFDCollect(t *testing.T) {
 
 			l := log.NewNopLogger()
 			collector := mockNewBFD(l)
-			cmdOutput := map[string]string{
-				"show bgp vrfs json":                       vrfVtysh,
-				"show bfd vrf default peers json":          test.vtyshPeersOutput,
-				"show bfd vrf red peers json":              "[]",
-				"show bfd vrf default peers counters json": test.vtyshPeersCountersOutput,
-				"show bfd vrf red peers counters json":     "[]",
-			}
-			collector.frrCli = func(args string) (string, error) {
-				res, ok := cmdOutput[args]
-				if !ok {
-					return "{}", nil
+			collector.frrCli = func(command string) (string, error) {
+				switch command {
+				case "show bfd peers json":
+					return test.vtyshPeersOutput, nil
+				case "show bfd peers counters json":
+					return test.vtyshPeersCountersOutput, nil
+				default:
+					return "", fmt.Errorf("unexpected command %q", command)
 				}
-				return res, nil
 			}
 			buf := bytes.NewReader(w.Bytes())
 			err = testutil.CollectAndCompare(collector, buf)
@@ -221,5 +219,36 @@ func TestBFDCollect(t *testing.T) {
 				t.Errorf("expected no error but got %s", err)
 			}
 		})
+	}
+}
+
+func TestBFDPeerInMultipleVRFs(t *testing.T) {
+	calls := 0
+	collector := NewBFD(log.NewNopLogger(), func(command string) (string, error) {
+		calls++
+		switch command {
+		case "show bfd peers json":
+			return `[{"peer":"192.0.2.1","status":"up"},{"peer":"192.0.2.1","vrf":"red","status":"down"}]`, nil
+		case "show bfd peers counters json":
+			return `[{"peer":"192.0.2.1","vrf":"red","control-packet-input":9},{"peer":"192.0.2.1","control-packet-input":3}]`, nil
+		default:
+			return "", fmt.Errorf("unexpected command %q", command)
+		}
+	})
+	want := strings.NewReader(`
+# HELP frrk8s_bfd_session_up BFD session state (1 is up, 0 is down)
+# TYPE frrk8s_bfd_session_up gauge
+frrk8s_bfd_session_up{peer="192.0.2.1",vrf="default"} 1
+frrk8s_bfd_session_up{peer="192.0.2.1",vrf="red"} 0
+# HELP frrk8s_bfd_control_packet_input Number of received BFD control packets
+# TYPE frrk8s_bfd_control_packet_input counter
+frrk8s_bfd_control_packet_input{peer="192.0.2.1",vrf="default"} 3
+frrk8s_bfd_control_packet_input{peer="192.0.2.1",vrf="red"} 9
+`)
+	if err := testutil.CollectAndCompare(collector, want, "frrk8s_bfd_session_up", "frrk8s_bfd_control_packet_input"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("got %d vtysh calls, want 2", calls)
 	}
 }
