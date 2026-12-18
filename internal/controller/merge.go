@@ -109,16 +109,18 @@ func mergeIntoNeighbor(dest, src *frr.NeighborConfig) error {
 	return nil
 }
 
-// Merges the allowed out prefixes, assuming they are for the same neighbor.
-func mergeAllowedOut(r, toMerge frr.AllowedOut) (frr.AllowedOut, error) {
-	mergedPrefixesV4 := sets.New(r.PrefixesV4...)
-	mergedPrefixesV4.Insert(toMerge.PrefixesV4...)
-	mergedPrefixesV6 := sets.New(r.PrefixesV6...)
-	mergedPrefixesV6.Insert(toMerge.PrefixesV6...)
+// The destination belongs to the merged neighbor. During validation
+// a neighbor can also be merged with itself.
+func unionPrefixes(dst, src []string) []string {
+	merged := append(dst, src...)
+	slices.Sort(merged)
+	return slices.Compact(merged)
+}
 
+func mergeAllowedOut(r, toMerge frr.AllowedOut) (frr.AllowedOut, error) {
 	res := frr.AllowedOut{
-		PrefixesV4: sets.List(mergedPrefixesV4),
-		PrefixesV6: sets.List(mergedPrefixesV6),
+		PrefixesV4: unionPrefixes(r.PrefixesV4, toMerge.PrefixesV4),
+		PrefixesV6: unionPrefixes(r.PrefixesV6, toMerge.PrefixesV6),
 	}
 	var err error
 	res.NextHopV4, err = mergeNextHop(r.NextHopV4, toMerge.NextHopV4)
