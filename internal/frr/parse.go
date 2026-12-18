@@ -121,6 +121,7 @@ type BFDPeer struct {
 }
 
 type BFDPeerCounters struct {
+	Vrf                 string `json:"vrf"`
 	Peer                string `json:"peer"`
 	ControlPacketInput  int    `json:"control-packet-input"`
 	ControlPacketOutput int    `json:"control-packet-output"`

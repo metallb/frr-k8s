@@ -20,8 +20,8 @@ func TestScrapeFailureAndRecovery(t *testing.T) {
 		partial, dropped         string // series that survive or go with a partial failure
 	}{
 		{"bgp", "bgp", "show bgp vrf all neighbors json", "", ""},
-		{"bfd", "bfd", "show bfd vrf default peers json", "", ""},
-		{"bfd counters", "bfd", "show bfd vrf default peers counters json", "frrk8s_bfd_session_up", "frrk8s_bfd_control_packet_input"},
+		{"bfd", "bfd", "show bfd peers json", "", ""},
+		{"bfd counters", "bfd", "show bfd peers counters json", "frrk8s_bfd_session_up", "frrk8s_bfd_control_packet_input"},
 		{"evpn", "evpn", "show evpn vni json", "", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,11 +50,14 @@ func TestScrapeEmptyInventory(t *testing.T) {
 		collector, command string
 	}{
 		{"bgp", "show bgp vrfs json"},
-		{"bfd", "show bgp vrfs json"},
+		{"bfd", "show bfd peers json"},
 		{"evpn", "show evpn vni json"},
 	} {
 		t.Run(tt.collector, func(t *testing.T) {
 			c := scrapeCollector(tt.collector, func(command string) (string, error) {
+				if command == "show bfd peers json" || command == "show bfd peers counters json" {
+					return "[]", nil
+				}
 				if command == tt.command {
 					return "{}", nil
 				}
@@ -101,9 +104,9 @@ func scrapeCLI(command string) (string, error) {
 		return `{"vrfs":{"default":{}}}`, nil
 	case "show bgp vrf all neighbors json":
 		return `{"default":` + neighborsIPv4Only + `}`, nil
-	case "show bfd vrf default peers json":
+	case "show bfd peers json":
 		return peersIPv4, nil
-	case "show bfd vrf default peers counters json":
+	case "show bfd peers counters json":
 		return peersCountersIPv4, nil
 	case "show evpn vni json":
 		return evpnCapture, nil
