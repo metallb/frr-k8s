@@ -35,6 +35,9 @@ spec:
         kubectl.kubernetes.io/default-container: frr-k8s-statuscleaner
       labels:
         app.kubernetes.io/component: statuscleaner
+        {{- range $key, $value := .Values.frrk8s.labels }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
     spec:
       {{- if .Values.frrk8s.runtimeClassName }}
       runtimeClassName: {{ .Values.frrk8s.runtimeClassName }}
