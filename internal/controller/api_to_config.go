@@ -111,13 +111,20 @@ func apiToFRR(resources ClusterResources, alwaysBlock []net.IPNet) (*frr.Config,
 				continue
 			}
 
-			curr, err = mergeRouterConfigs(curr, routerCfg)
+			curr, err = accumulateRouterConfig(curr, routerCfg)
 			if err != nil {
 				return nil, err
 			}
 
 			routersForVRF[r.VRF] = curr
 		}
+	}
+
+	// accumulateRouterConfig leaves the prefix lists unordered and holding
+	// duplicates so that folding many configurations into one router stays
+	// linear. Settle them now that every configuration has been folded in.
+	for _, r := range routersForVRF {
+		finalizeRouterConfig(r)
 	}
 
 	if err := validateEVPN(routersForVRF); err != nil {
