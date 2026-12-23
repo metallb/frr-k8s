@@ -4,14 +4,18 @@ package controller
 
 import (
 	"fmt"
+	"net"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	v1beta1 "github.com/metallb/frr-k8s/api/v1beta1"
 	"github.com/metallb/frr-k8s/internal/community"
 	"github.com/metallb/frr-k8s/internal/frr"
 	"github.com/metallb/frr-k8s/internal/ipfamily"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/utils/ptr"
 )
@@ -2247,4 +2251,77 @@ func asPathPrependPrefixListSorter(a, b frr.AsPathPrependPrefixList) bool {
 
 	return asPathPrependPrefixListKey(a.PrependASN, a.PrependCount, a.IPFamily) <
 		asPathPrependPrefixListKey(b.PrependASN, b.PrependCount, b.IPFamily)
+}
+
+// TestFoldManyConfigsIntoOneRouter covers the invariant apiToFRR relies on:
+// accumulateRouterConfig appends to the prefix lists without ordering or
+// deduplicating them, and finalizeRouterConfig settles them once at the end.
+// Folding more than two configurations is what distinguishes that from the
+// pairwise merge the other tests exercise.
+func TestFoldManyConfigsIntoOneRouter(t *testing.T) {
+	const (
+		asn  = 64512
+		vrf  = ""
+		peer = "192.168.255.1"
+	)
+
+	// Every configuration contributes one unique prefix and repeats a shared
+	// one, so a missing deduplication shows up as repeats and a missing sort
+	// shows up as creation order.
+	configs := make([]v1beta1.FRRConfiguration, 0, 5)
+	for i := range 5 {
+		unique := fmt.Sprintf("10.0.%d.0/24", 9-i) // descending, so sorted != appended
+		configs = append(configs, v1beta1.FRRConfiguration{
+			ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("cfg-%d", i)},
+			Spec: v1beta1.FRRConfigurationSpec{
+				BGP: v1beta1.BGPConfig{
+					Routers: []v1beta1.Router{
+						{
+							ASN:      asn,
+							VRF:      vrf,
+							Prefixes: []string{unique, "10.0.255.0/24"},
+							Neighbors: []v1beta1.Neighbor{
+								{
+									ASN:     64513,
+									Address: peer,
+									ToAdvertise: v1beta1.Advertise{
+										Allowed: v1beta1.AllowedOutPrefixes{
+											Prefixes: []string{unique, "10.0.255.0/24"},
+											Mode:     v1beta1.AllowRestricted,
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		})
+	}
+
+	got, err := apiToFRR(ClusterResources{FRRConfigs: configs}, []net.IPNet{})
+	if err != nil {
+		t.Fatalf("apiToFRR: %v", err)
+	}
+
+	if len(got.Routers) != 1 {
+		t.Fatalf("expected the configurations to fold into one router, got %d", len(got.Routers))
+	}
+	router := got.Routers[0]
+
+	want := []string{
+		"10.0.255.0/24", "10.0.5.0/24", "10.0.6.0/24", "10.0.7.0/24", "10.0.8.0/24", "10.0.9.0/24",
+	}
+	slices.Sort(want)
+
+	if diff := cmp.Diff(want, router.IPV4Prefixes); diff != "" {
+		t.Errorf("router prefixes are not sorted and deduplicated (-want +got):\n%s", diff)
+	}
+
+	if len(router.Neighbors) != 1 {
+		t.Fatalf("expected the neighbor to fold into one, got %d", len(router.Neighbors))
+	}
+	if diff := cmp.Diff(want, router.Neighbors[0].Outgoing.PrefixesV4); diff != "" {
+		t.Errorf("advertised prefixes are not sorted and deduplicated (-want +got):\n%s", diff)
+	}
 }

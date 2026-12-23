@@ -20,8 +20,29 @@ const (
 	defaultConnectTime   = 60
 )
 
-// Merges two router configs.
+// Merges two router configs, returning one whose lists are deduplicated and
+// ordered.
+//
+// Callers folding many configurations into a single router should not use this
+// in a loop. Ordering and deduplicating on every merge rescans everything
+// accumulated so far, which costs O(N² log N) over N configurations; use
+// accumulateRouterConfig in the loop and finalizeRouterConfig once at the end.
 func mergeRouterConfigs(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error) {
+	res, err := accumulateRouterConfig(r, toMerge)
+	if err != nil {
+		return nil, err
+	}
+	finalizeRouterConfig(res)
+	return res, nil
+}
+
+// accumulateRouterConfig folds toMerge into r, appending to the prefix lists
+// rather than rebuilding them, so that folding N configurations costs O(N) in
+// what is appended instead of O(N²). Those lists hold duplicates in arbitrary
+// order until finalizeRouterConfig runs, and nothing between the two reads
+// them: compatibility checks look at the ASN, router ID, VRF and neighbor
+// identity only.
+func accumulateRouterConfig(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error) {
 	err := routersAreCompatible(r, toMerge)
 	if err != nil {
 		return nil, err
@@ -31,11 +52,7 @@ func mergeRouterConfigs(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error)
 		r.RouterID = toMerge.RouterID
 	}
 
-	v4Prefixes := sets.New(append(r.IPV4Prefixes, toMerge.IPV4Prefixes...)...)
-	v6Prefixes := sets.New(append(r.IPV6Prefixes, toMerge.IPV6Prefixes...)...)
-	importVRFs := sets.New(append(r.ImportVRFs, toMerge.ImportVRFs...)...)
-
-	mergedNeighbors, err := mergeNeighborsLists(r.Neighbors, toMerge.Neighbors)
+	mergedNeighbors, err := accumulateNeighborsLists(r.Neighbors, toMerge.Neighbors)
 	if err != nil {
 		return nil, err
 	}
@@ -45,19 +62,61 @@ func mergeRouterConfigs(r, toMerge *frr.RouterConfig) (*frr.RouterConfig, error)
 		return nil, fmt.Errorf("could not merge EVPN configuration for vrf %q, err: %w", r.VRF, err)
 	}
 
-	r.IPV4Prefixes = sets.List(v4Prefixes)
-	r.IPV6Prefixes = sets.List(v6Prefixes)
-	r.ImportVRFs = sets.List(importVRFs)
+	r.IPV4Prefixes = append(r.IPV4Prefixes, toMerge.IPV4Prefixes...)
+	r.IPV6Prefixes = append(r.IPV6Prefixes, toMerge.IPV6Prefixes...)
+	r.ImportVRFs = append(r.ImportVRFs, toMerge.ImportVRFs...)
 	r.Neighbors = mergedNeighbors
 	r.EVPN = mergedEVPN
 
 	return r, nil
 }
 
+// finalizeRouterConfig orders and deduplicates everything
+// accumulateRouterConfig appended to. It is idempotent, and safe to call on a
+// router that was never merged.
+func finalizeRouterConfig(r *frr.RouterConfig) {
+	r.IPV4Prefixes = sortedUniqueStrings(r.IPV4Prefixes)
+	r.IPV6Prefixes = sortedUniqueStrings(r.IPV6Prefixes)
+	r.ImportVRFs = sortedUniqueStrings(r.ImportVRFs)
+	for _, n := range r.Neighbors {
+		finalizeNeighborConfig(n)
+	}
+}
+
+func finalizeNeighborConfig(n *frr.NeighborConfig) {
+	n.Outgoing.PrefixesV4 = sortedUniqueStrings(n.Outgoing.PrefixesV4)
+	n.Outgoing.PrefixesV6 = sortedUniqueStrings(n.Outgoing.PrefixesV6)
+	n.AddressFamilies = sortedUniqueStrings(n.AddressFamilies)
+}
+
+// sortedUniqueStrings sorts s in place and drops duplicates. It returns an
+// empty non-nil slice for an empty input, matching what sets.List returned
+// where this replaced it.
+func sortedUniqueStrings(s []string) []string {
+	if len(s) == 0 {
+		return []string{}
+	}
+	slices.Sort(s)
+	return slices.Compact(s)
+}
+
 // mergeNeighborsLists merges two neighbor configuration slices corresponding to the same router.
 // It combines both slices and merges neighbors with the same ID (address+VRF combination).
 // Returns a sorted list of merged neighbor configurations or an error if neighbors are incompatible.
 func mergeNeighborsLists(first, toMerge []*frr.NeighborConfig) ([]*frr.NeighborConfig, error) {
+	res, err := accumulateNeighborsLists(first, toMerge)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range res {
+		finalizeNeighborConfig(n)
+	}
+	return res, nil
+}
+
+// accumulateNeighborsLists is mergeNeighborsLists without ordering or
+// deduplicating each neighbor's prefix lists. See accumulateRouterConfig.
+func accumulateNeighborsLists(first, toMerge []*frr.NeighborConfig) ([]*frr.NeighborConfig, error) {
 	all := slices.Concat(first, toMerge)
 	if len(all) == 0 {
 		return []*frr.NeighborConfig{}, nil
@@ -95,7 +154,7 @@ func mergeIntoNeighbor(dest, src *frr.NeighborConfig) error {
 		return fmt.Errorf("could not merge outgoing for neighbor %s vrf %s, err: %w", src.Addr, src.VRFName, err)
 	}
 	dest.Incoming = mergeAllowedIn(dest.Incoming, src.Incoming)
-	dest.AddressFamilies = sets.List(sets.New(append(dest.AddressFamilies, src.AddressFamilies...)...))
+	dest.AddressFamilies = append(dest.AddressFamilies, src.AddressFamilies...)
 	dest.AllowAsIn, err = mergeAllowAsIn(dest.AllowAsIn, src.AllowAsIn)
 	if err != nil {
 		return fmt.Errorf("could not merge allowAsIn for neighbor %s vrf %s, err: %w", src.Addr, src.VRFName, err)
@@ -107,15 +166,12 @@ func mergeIntoNeighbor(dest, src *frr.NeighborConfig) error {
 }
 
 // Merges the allowed out prefixes, assuming they are for the same neighbor.
+// The prefix lists are appended to rather than rebuilt; finalizeNeighborConfig
+// orders and deduplicates them once the fold is complete.
 func mergeAllowedOut(r, toMerge frr.AllowedOut) (frr.AllowedOut, error) {
-	mergedPrefixesV4 := sets.New(r.PrefixesV4...)
-	mergedPrefixesV4.Insert(toMerge.PrefixesV4...)
-	mergedPrefixesV6 := sets.New(r.PrefixesV6...)
-	mergedPrefixesV6.Insert(toMerge.PrefixesV6...)
-
 	res := frr.AllowedOut{
-		PrefixesV4: sets.List(mergedPrefixesV4),
-		PrefixesV6: sets.List(mergedPrefixesV6),
+		PrefixesV4: append(r.PrefixesV4, toMerge.PrefixesV4...),
+		PrefixesV6: append(r.PrefixesV6, toMerge.PrefixesV6...),
 	}
 	var err error
 	res.NextHopV4, err = mergeNextHop(r.NextHopV4, toMerge.NextHopV4)
