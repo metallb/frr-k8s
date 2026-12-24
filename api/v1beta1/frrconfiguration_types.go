@@ -345,7 +345,7 @@ type AllowedOutPrefixes struct {
 type LocalPrefPrefixes struct {
 	// Prefixes is the list of prefixes associated to the local preference.
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:Format="cidr"
+	// +kubebuilder:validation:items:Format="cidr"
 	Prefixes []string `json:"prefixes,omitempty"`
 	// LocalPref is the local preference associated to the prefixes.
 	LocalPref uint32 `json:"localPref,omitempty"`
@@ -355,7 +355,7 @@ type LocalPrefPrefixes struct {
 type CommunityPrefixes struct {
 	// Prefixes is the list of prefixes associated to the community.
 	// +kubebuilder:validation:MinItems=1
-	// +kubebuilder:validation:Format="cidr"
+	// +kubebuilder:validation:items:Format="cidr"
 	Prefixes []string `json:"prefixes,omitempty"`
 	// Community is the community associated to the prefixes.
 	Community string `json:"community,omitempty"`

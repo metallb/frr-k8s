@@ -244,7 +244,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `prefixes` _string array_ | Prefixes is the list of prefixes associated to the community. |  | Format: cidr <br />MinItems: 1 <br /> |
+| `prefixes` _string array_ | Prefixes is the list of prefixes associated to the community. |  | MinItems: 1 <br />items:Format: cidr <br /> |
 | `community` _string_ | Community is the community associated to the prefixes. |  |  |
 
 
@@ -535,7 +535,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `prefixes` _string array_ | Prefixes is the list of prefixes associated to the local preference. |  | Format: cidr <br />MinItems: 1 <br /> |
+| `prefixes` _string array_ | Prefixes is the list of prefixes associated to the local preference. |  | MinItems: 1 <br />items:Format: cidr <br /> |
 | `localPref` _integer_ | LocalPref is the local preference associated to the prefixes. |  |  |
 
 
