@@ -737,8 +737,8 @@ spec:
                                         prefixes:
                                           description: Prefixes is the list of prefixes
                                             associated to the community.
-                                          format: cidr
                                           items:
+                                            format: cidr
                                             type: string
                                           minItems: 1
                                           type: array
@@ -761,8 +761,8 @@ spec:
                                         prefixes:
                                           description: Prefixes is the list of prefixes
                                             associated to the local preference.
-                                          format: cidr
                                           items:
+                                            format: cidr
                                             type: string
                                           minItems: 1
                                           type: array
