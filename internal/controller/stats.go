@@ -38,9 +38,23 @@ var (
 		Name:      "config_stale_bool",
 		Help:      "1 if running on a stale configuration, because the latest config failed to load.",
 	})
+
+	configsCached = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: Namespace,
+		Subsystem: Subsystem,
+		Name:      "configurations_cached",
+		Help:      "Number of FRRConfigurations read by the last reconciliation.",
+	})
+
+	configsSelected = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: Namespace,
+		Subsystem: Subsystem,
+		Name:      "configurations_selected",
+		Help:      "Number of FRRConfigurations that selected this node in the last reconciliation.",
+	})
 )
 
 func init() {
 	// Register custom metrics with the global prometheus registry
-	metrics.Registry.MustRegister(updates, updateErrors, configLoaded, configStale)
+	metrics.Registry.MustRegister(updates, updateErrors, configLoaded, configStale, configsCached, configsSelected)
 }
