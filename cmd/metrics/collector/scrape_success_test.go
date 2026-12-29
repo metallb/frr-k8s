@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-kit/log"
 	"github.com/metallb/frr-k8s/cmd/metrics/vtysh"
@@ -33,7 +34,7 @@ func TestScrapeFailureAndRecovery(t *testing.T) {
 				return scrapeCLI(command)
 			})
 			checkScrape(t, c, tt.collector, 0)
-			if tt.partial == "" && testutil.CollectAndCount(c) != 1 {
+			if tt.partial == "" && testutil.CollectAndCount(withoutDuration(c)) != 1 {
 				t.Fatal("want only the failure status")
 			}
 			if tt.partial != "" && (testutil.CollectAndCount(c, tt.partial) == 0 || testutil.CollectAndCount(c, tt.dropped) != 0) {
@@ -61,7 +62,7 @@ func TestScrapeEmptyInventory(t *testing.T) {
 				return scrapeCLI(command)
 			})
 			checkScrape(t, c, tt.collector, 1)
-			if n := testutil.CollectAndCount(c); n != 1 {
+			if n := testutil.CollectAndCount(withoutDuration(c)); n != 1 {
 				t.Fatalf("want only the success status, got %d series", n)
 			}
 		})
@@ -124,4 +125,101 @@ func checkScrape(t *testing.T, c prometheus.Collector, collector string, success
 	if err := testutil.CollectAndCompare(c, strings.NewReader(scrapeSuccessText(collector, success)), "frrk8s_scrape_success"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestScrapeDuration(t *testing.T) {
+	const wait = 20 * time.Millisecond
+
+	for _, tt := range []struct {
+		name, collector string
+		fail            bool
+	}{
+		{"bgp", "bgp", false},
+		{"bfd", "bfd", false},
+		{"evpn", "evpn", false},
+		{"bgp failing", "bgp", true},
+		{"bfd failing", "bfd", true},
+		{"evpn failing", "evpn", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := scrapeCollector(tt.collector, func(command string) (string, error) {
+				time.Sleep(wait)
+				if tt.fail {
+					return "", errors.New("read failed")
+				}
+				return scrapeCLI(command)
+			})
+
+			r := prometheus.NewPedanticRegistry()
+			if err := r.Register(c); err != nil {
+				t.Fatal(err)
+			}
+			families, err := r.Gather()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			found := false
+			for _, family := range families {
+				if family.GetName() != "frrk8s_scrape_duration_seconds" {
+					continue
+				}
+				found = true
+				if len(family.GetMetric()) != 1 {
+					t.Fatalf("want one duration series, got %d", len(family.GetMetric()))
+				}
+				m := family.GetMetric()[0]
+				if len(m.GetLabel()) != 1 || m.GetLabel()[0].GetName() != "collector" || m.GetLabel()[0].GetValue() != tt.collector {
+					t.Fatalf("want the label collector=%q, got %v", tt.collector, m.GetLabel())
+				}
+				// Every collector runs at least one command, failing or not.
+				if got := m.GetGauge().GetValue(); got < wait.Seconds() {
+					t.Fatalf("want at least %v, got %vs", wait, got)
+				}
+			}
+			if !found {
+				t.Fatal("want frrk8s_scrape_duration_seconds to be reported")
+			}
+		})
+	}
+}
+
+// withoutDuration hides the scrape duration, whose value changes on every
+// collection, from tests that compare everything a collector reports.
+func withoutDuration(c prometheus.Collector) prometheus.Collector {
+	return stableCollector{c}
+}
+
+type stableCollector struct {
+	prometheus.Collector
+}
+
+func (s stableCollector) Describe(ch chan<- *prometheus.Desc) {
+	all := make(chan *prometheus.Desc)
+	go func() {
+		s.Collector.Describe(all)
+		close(all)
+	}()
+	for d := range all {
+		if !isScrapeDuration(d) {
+			ch <- d
+		}
+	}
+}
+
+func (s stableCollector) Collect(ch chan<- prometheus.Metric) {
+	all := make(chan prometheus.Metric)
+	go func() {
+		s.Collector.Collect(all)
+		close(all)
+	}()
+	for m := range all {
+		if !isScrapeDuration(m.Desc()) {
+			ch <- m
+		}
+	}
+}
+
+func isScrapeDuration(d *prometheus.Desc) bool {
+	return strings.Contains(d.String(), "frrk8s_scrape_duration_seconds")
 }

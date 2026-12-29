@@ -466,7 +466,7 @@ func TestCollect(t *testing.T) {
 				return res, nil
 			}
 			buf := bytes.NewReader(w.Bytes())
-			err = testutil.CollectAndCompare(collector, buf)
+			err = testutil.CollectAndCompare(withoutDuration(collector), buf)
 			if err != nil {
 				t.Errorf("expected no error but got %s", err)
 			}

@@ -13,6 +13,7 @@ Per-family BGP prefix, EVPN VNI and scrape-status series:
 | `frrk8s_evpn_l3_router_macs` | gauge | `vni,vrf` | Router MACs zebra holds for the L3 VNI |
 | `frrk8s_evpn_l3_nexthops` | gauge | `vni,vrf` | Next hops zebra holds for the L3 VNI |
 | `frrk8s_scrape_success` | gauge | `collector` (`bgp`, `bfd`, `evpn`) | 1 if all collector reads and parses succeed, 0 otherwise |
+| `frrk8s_scrape_duration_seconds` | gauge | `collector` (`bgp`, `bfd`, `evpn`) | Time the collector took to read and parse its data from FRR |
 
 `frrk8s_bgp_announced_prefixes_total` and `frrk8s_bgp_received_prefixes_total`
 sum all address families FRR reports; the family gauges cover only `ipv4/unicast`,

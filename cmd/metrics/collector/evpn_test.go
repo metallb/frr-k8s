@@ -51,7 +51,7 @@ func checkEVPN(t *testing.T, out string, expected string) {
 		}
 		return out, nil
 	}}
-	if err := testutil.CollectAndCompare(c, strings.NewReader(expected)); err != nil {
+	if err := testutil.CollectAndCompare(withoutDuration(c), strings.NewReader(expected)); err != nil {
 		t.Fatal(err)
 	}
 }
