@@ -107,6 +107,9 @@ func (r *FRRConfigurationReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		conversionResult = fmt.Sprintf("failed: %v", err)
 		return ctrl.Result{}, err
 	}
+	configsCached.Set(float64(len(configs.Items)))
+	// Stays at zero unless this reconciliation gets to select configurations.
+	configsSelected.Set(0)
 
 	k8sDump := ""
 	if l.GetLogLevel().IsAllOrDebug() {
@@ -146,6 +149,8 @@ func (r *FRRConfigurationReconciler) Reconcile(ctx context.Context, req ctrl.Req
 		conversionResult = fmt.Sprintf("failed: %v", err)
 		return ctrl.Result{}, err
 	}
+
+	configsSelected.Set(float64(len(cfgs)))
 
 	secrets, err := r.getSecrets(ctx)
 	if err != nil {

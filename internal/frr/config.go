@@ -409,12 +409,14 @@ func generateAndReloadConfigFile(config *Config) error {
 		level.Error(l).Log("op", "reload", "error", err, "cause", "writeConfig", "config", config)
 		return err
 	}
+	configSizeBytes.Set(float64(len(configString)))
 
 	err = reloadConfig()
 	if err != nil {
 		level.Error(l).Log("op", "reload", "error", err, "cause", "reload", "config", config)
 		return err
 	}
+	reloadRequests.Inc()
 	return nil
 }
 
