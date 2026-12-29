@@ -3,7 +3,7 @@
 {{$prefixLists:=.neighbor.Outgoing.PrefixLists}}
 {{- range $prefixList:=$prefixLists}}
 {{- range $prefix:=.SortedPrefixes }}
-{{$prefixList.IPFamily}} prefix-list {{ $prefixList.PrefixListName }} seq {{counter $prefixList.PrefixListName}} permit {{$prefix}}
+{{$prefixList.IPFamily}} prefix-list {{ $prefixList.PrefixListName }} seq {{prefixListSeq $prefixList.IPFamily $prefixList.PrefixListName $prefix}} permit {{$prefix}}
 {{- end }}
 
 route-map {{$.neighbor.ID}}-out permit {{counter $.neighbor.ID}}
@@ -15,19 +15,19 @@ route-map {{$.neighbor.ID}}-out permit {{counter $.neighbor.ID}}
 {{$prefixListName:=.neighbor.ToAdvertisePrefixListV4}}
 
 {{ if not .neighbor.Outgoing.PrefixesV4 }}
-ip prefix-list {{$prefixListName}} seq {{counter $prefixListName}} deny any
+ip prefix-list {{$prefixListName}} seq {{prefixListSeq "ip" $prefixListName "any"}} deny any
 {{- end }}
 {{- range $a := .neighbor.Outgoing.PrefixesV4 }}
-ip prefix-list {{$prefixListName}} seq {{counter $prefixListName}} permit {{$a}}
+ip prefix-list {{$prefixListName}} seq {{prefixListSeq "ip" $prefixListName $a}} permit {{$a}}
 {{- end }}
 
 {{$prefixListName:=.neighbor.ToAdvertisePrefixListV6}}
 
 {{- if not .neighbor.Outgoing.PrefixesV6 }}
-ipv6 prefix-list {{$prefixListName}} seq {{counter $prefixListName}} deny any
+ipv6 prefix-list {{$prefixListName}} seq {{prefixListSeq "ipv6" $prefixListName "any"}} deny any
 {{- end }}
 {{- range $a := .neighbor.Outgoing.PrefixesV6 }}
-ipv6 prefix-list {{$prefixListName}} seq {{counter $prefixListName}} permit {{$a}}
+ipv6 prefix-list {{$prefixListName}} seq {{prefixListSeq "ipv6" $prefixListName $a}} permit {{$a}}
 {{- end }}
 
 route-map {{$.neighbor.ID}}-out permit {{counter $.neighbor.ID}}
@@ -45,18 +45,18 @@ route-map {{$.neighbor.ID}}-out permit {{counter $.neighbor.ID}}
 {{/* filtering incoming prefixes */}}
 {{$plistName:=allowedIncomingList $.neighbor}}
 {{ range $i := .neighbor.Incoming.AllPrefixes }}
-{{frrIPFamily $i.IPFamily}} prefix-list {{$plistName}} seq {{counter $plistName}} permit {{$i.Prefix}}{{$i.Matcher}}
+{{frrIPFamily $i.IPFamily}} prefix-list {{$plistName}} seq {{prefixListSeq (frrIPFamily $i.IPFamily) $plistName (print $i.Prefix $i.Matcher)}} permit {{$i.Prefix}}{{$i.Matcher}}
 {{- end }}
 
 {{- if .neighbor.Incoming.All }}
-ip prefix-list {{$plistName}} seq {{counter $plistName}} permit any
-ipv6 prefix-list {{$plistName}} seq {{counter $plistName}} permit any
+ip prefix-list {{$plistName}} seq {{prefixListSeq "ip" $plistName "any"}} permit any
+ipv6 prefix-list {{$plistName}} seq {{prefixListSeq "ipv6" $plistName "any"}} permit any
 {{ else}}
 {{ if not .neighbor.Incoming.PrefixesV4 }}
-ip prefix-list {{$plistName}} seq {{counter $plistName}} deny any
+ip prefix-list {{$plistName}} seq {{prefixListSeq "ip" $plistName "any"}} deny any
 {{- end }}
 {{ if not .neighbor.Incoming.PrefixesV6 }}
-ipv6 prefix-list {{$plistName}} seq {{counter $plistName}} deny any
+ipv6 prefix-list {{$plistName}} seq {{prefixListSeq "ipv6" $plistName "any"}} deny any
 {{- end }}
 {{- end}}
 
@@ -64,7 +64,7 @@ ipv6 prefix-list {{$plistName}} seq {{counter $plistName}} deny any
 
 {{ $plistName:=deniedIncomingList $.neighbor}}
 {{- range $a := .neighbor.AlwaysBlock }}
-{{frrIPFamily $a.IPFamily}} prefix-list {{$plistName}} seq {{counter $plistName}} permit {{$a.Prefix}}{{$a.Matcher}}
+{{frrIPFamily $a.IPFamily}} prefix-list {{$plistName}} seq {{prefixListSeq (frrIPFamily $a.IPFamily) $plistName (print $a.Prefix $a.Matcher)}} permit {{$a.Prefix}}{{$a.Matcher}}
 {{- end }}
 
 route-map {{$.neighbor.ID}}-in deny {{counter $.neighbor.ID}}
