@@ -265,8 +265,10 @@ type L3VNI struct {
 // 'globalConfigTemplate' using 'data'.
 func templateConfig(data interface{}) (string, error) {
 	counterMap := map[string]int{}
+	prefixListSeqs := newPrefixListSeqs()
 	t, err := template.New("frr.tmpl").Funcs(
 		template.FuncMap{
+			"prefixListSeq": prefixListSeqs.next,
 			"counter": func(counterName string) int {
 				counter := counterMap[counterName]
 				counter++
