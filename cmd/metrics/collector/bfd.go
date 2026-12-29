@@ -3,6 +3,8 @@
 package collector
 
 import (
+	"time"
+
 	"github.com/go-kit/log"
 	"github.com/go-kit/log/level"
 	"github.com/metallb/frr-k8s/cmd/metrics/vtysh"
@@ -13,7 +15,8 @@ import (
 const subsystem = "bfd"
 
 var (
-	bfdSuccessDesc = scrapeSuccessDesc("bfd")
+	bfdSuccessDesc  = scrapeSuccessDesc("bfd")
+	bfdDurationDesc = scrapeDurationDesc("bfd")
 
 	bfdSessionUpDesc = prometheus.NewDesc(
 		prometheus.BuildFQName(Namespace, subsystem, SessionUp.Name),
@@ -89,6 +92,7 @@ func mockNewBFD(l log.Logger) *bfd {
 
 func (c *bfd) Describe(ch chan<- *prometheus.Desc) {
 	ch <- bfdSuccessDesc
+	ch <- bfdDurationDesc
 	ch <- bfdSessionUpDesc
 	ch <- controlPacketInputDesc
 	ch <- controlPacketOutputDesc
@@ -100,9 +104,11 @@ func (c *bfd) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (c *bfd) Collect(ch chan<- prometheus.Metric) {
+	start := time.Now()
 	success := 0.0
 	defer func() {
 		ch <- prometheus.MustNewConstMetric(bfdSuccessDesc, prometheus.GaugeValue, success)
+		ch <- scrapeDuration(bfdDurationDesc, start)
 	}()
 
 	peers, err := vtysh.GetBFDPeers(c.frrCli)

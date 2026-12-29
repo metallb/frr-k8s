@@ -3,6 +3,8 @@
 package collector
 
 import (
+	"time"
+
 	"github.com/go-kit/log"
 	"github.com/go-kit/log/level"
 	"github.com/metallb/frr-k8s/internal/frr"
@@ -20,7 +22,8 @@ var bgpFamilies = map[string][2]string{
 }
 
 var (
-	bgpSuccessDesc = scrapeSuccessDesc("bgp")
+	bgpSuccessDesc  = scrapeSuccessDesc("bgp")
+	bgpDurationDesc = scrapeDurationDesc("bgp")
 
 	sessionUpDesc = prometheus.NewDesc(
 		prometheus.BuildFQName(Namespace, Subsystem, SessionUp.Name),
@@ -145,6 +148,7 @@ func mocknewBGP(l log.Logger) *bgp {
 
 func (c *bgp) Describe(ch chan<- *prometheus.Desc) {
 	ch <- bgpSuccessDesc
+	ch <- bgpDurationDesc
 	ch <- sessionUpDesc
 	ch <- prefixesDesc
 	ch <- receivedPrefixesDesc
@@ -163,9 +167,11 @@ func (c *bgp) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (c *bgp) Collect(ch chan<- prometheus.Metric) {
+	start := time.Now()
 	success := 0.0
 	defer func() {
 		ch <- prometheus.MustNewConstMetric(bgpSuccessDesc, prometheus.GaugeValue, success)
+		ch <- scrapeDuration(bgpDurationDesc, start)
 	}()
 
 	neighbors, err := vtysh.GetBGPNeighbors(c.frrCli)

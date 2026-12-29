@@ -3,6 +3,8 @@
 package collector
 
 import (
+	"time"
+
 	"strconv"
 
 	"github.com/go-kit/log"
@@ -22,6 +24,7 @@ var (
 	evpnL3RouterMACsDesc  = evpnDesc("l3_router_macs", "Router MACs zebra holds for the L3 VNI", "vni", "vrf")
 	evpnL3NexthopsDesc    = evpnDesc("l3_nexthops", "Next hops zebra holds for the L3 VNI", "vni", "vrf")
 	evpnSuccessDesc       = scrapeSuccessDesc(evpnSubsystem)
+	evpnDurationDesc      = scrapeDurationDesc(evpnSubsystem)
 )
 
 func evpnDesc(name, help string, labels ...string) *prometheus.Desc {
@@ -39,15 +42,17 @@ func NewEVPN(l log.Logger, cli vtysh.Cli) prometheus.Collector {
 }
 
 func (c *evpn) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{evpnVNIInfoDesc, evpnL2MACsDesc, evpnL2NeighborsDesc, evpnL2RemoteVTEPsDesc, evpnL3RouterMACsDesc, evpnL3NexthopsDesc, evpnSuccessDesc} {
+	for _, d := range []*prometheus.Desc{evpnVNIInfoDesc, evpnL2MACsDesc, evpnL2NeighborsDesc, evpnL2RemoteVTEPsDesc, evpnL3RouterMACsDesc, evpnL3NexthopsDesc, evpnSuccessDesc, evpnDurationDesc} {
 		ch <- d
 	}
 }
 
 func (c *evpn) Collect(ch chan<- prometheus.Metric) {
+	start := time.Now()
 	success := 0.0
 	defer func() {
 		ch <- prometheus.MustNewConstMetric(evpnSuccessDesc, prometheus.GaugeValue, success)
+		ch <- scrapeDuration(evpnDurationDesc, start)
 	}()
 
 	vnis, err := vtysh.GetEVPNVNIs(c.frrCli)

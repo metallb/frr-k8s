@@ -2,7 +2,11 @@
 
 package collector
 
-import "github.com/prometheus/client_golang/prometheus"
+import (
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+)
 
 func scrapeSuccessDesc(collector string) *prometheus.Desc {
 	return prometheus.NewDesc(
@@ -11,6 +15,20 @@ func scrapeSuccessDesc(collector string) *prometheus.Desc {
 		nil,
 		prometheus.Labels{"collector": collector},
 	)
+}
+
+func scrapeDurationDesc(collector string) *prometheus.Desc {
+	return prometheus.NewDesc(
+		prometheus.BuildFQName(Namespace, "", "scrape_duration_seconds"),
+		"Time the collector took to read and parse its data from FRR",
+		nil,
+		prometheus.Labels{"collector": collector},
+	)
+}
+
+// scrapeDuration reports how long a collection took, successful or not.
+func scrapeDuration(desc *prometheus.Desc, start time.Time) prometheus.Metric {
+	return prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, time.Since(start).Seconds())
 }
 
 type metric struct {
