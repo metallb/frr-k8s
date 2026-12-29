@@ -270,7 +270,7 @@ func (r *FRRConfigurationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			// The controller is level driven, so we squash all the frrconfiguration changes to a single key.
 			// By doing this, the controller will throttle when there are a large amount of configurations generated
 			// at the same time.
-			handler.EnqueueRequestsFromMapFunc(reconcileRequestForFRRConfiguration),
+			handler.EnqueueRequestsFromMapFunc(r.reconcileRequestForOwnFRRConfiguration),
 		).
 		For(&corev1.Node{}).
 		// Secret changes rebuild the same full configuration. Sharing the key
@@ -290,6 +290,38 @@ func reconcileRequestForFRRConfiguration(_ context.Context, obj client.Object) [
 			Namespace: obj.GetNamespace(),
 		}},
 	}
+}
+
+// reconcileRequestForOwnFRRConfiguration maps a configuration event to the
+// shared request, unless the configuration does not select this node.
+//
+// A configuration that selects other nodes cannot change what this node runs.
+// An update is mapped for both its old and its new object, so one that stops
+// selecting this node still gets through. A change of the node's labels
+// reconciles through the Node watch.
+func (r *FRRConfigurationReconciler) reconcileRequestForOwnFRRConfiguration(ctx context.Context, obj client.Object) []reconcile.Request {
+	cfg, ok := obj.(*frrk8sv1beta1.FRRConfiguration)
+	if ok && !r.mayAffectThisNode(ctx, cfg) {
+		return nil
+	}
+	return reconcileRequestForFRRConfiguration(ctx, obj)
+}
+
+// mayAffectThisNode tells if the configuration selects this node. It answers
+// true whenever it cannot tell, so that the reconcile runs and reports why.
+func (r *FRRConfigurationReconciler) mayAffectThisNode(ctx context.Context, cfg *frrk8sv1beta1.FRRConfiguration) bool {
+	if err := validateNodeSelector(&cfg.Spec.NodeSelector); err != nil {
+		return true
+	}
+	thisNode := &corev1.Node{}
+	if err := r.Get(ctx, types.NamespacedName{Name: r.NodeName}, thisNode); err != nil {
+		return true
+	}
+	matches, err := nodeSelectorMatches(&cfg.Spec.NodeSelector, thisNode.Labels)
+	if err != nil {
+		return true
+	}
+	return matches
 }
 
 func (r *FRRConfigurationReconciler) getSecrets(ctx context.Context) (map[string]corev1.Secret, error) {
