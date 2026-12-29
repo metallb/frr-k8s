@@ -2403,6 +2403,46 @@ func TestConversion(t *testing.T) {
 			err: nil,
 		},
 		{
+			name: "Raw config repeated by consecutive configurations is written once",
+			fromK8s: []v1beta1.FRRConfiguration{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "a"},
+					Spec:       v1beta1.FRRConfigurationSpec{Raw: v1beta1.RawConfig{Config: "foo", Priority: 10}},
+				}, {
+					ObjectMeta: metav1.ObjectMeta{Name: "b"},
+					Spec:       v1beta1.FRRConfigurationSpec{Raw: v1beta1.RawConfig{Config: "foo", Priority: 10}},
+				}, {
+					ObjectMeta: metav1.ObjectMeta{Name: "c"},
+					Spec:       v1beta1.FRRConfigurationSpec{Raw: v1beta1.RawConfig{Config: "foo", Priority: 10}},
+				},
+			},
+			expected: &frr.Config{
+				Routers:     []*frr.RouterConfig{},
+				ExtraConfig: "foo\n",
+			},
+			err: nil,
+		},
+		{
+			name: "Raw config repeated after a different one is kept",
+			fromK8s: []v1beta1.FRRConfiguration{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "a"},
+					Spec:       v1beta1.FRRConfigurationSpec{Raw: v1beta1.RawConfig{Config: "foo", Priority: 10}},
+				}, {
+					ObjectMeta: metav1.ObjectMeta{Name: "b"},
+					Spec:       v1beta1.FRRConfigurationSpec{Raw: v1beta1.RawConfig{Config: "bar", Priority: 10}},
+				}, {
+					ObjectMeta: metav1.ObjectMeta{Name: "c"},
+					Spec:       v1beta1.FRRConfigurationSpec{Raw: v1beta1.RawConfig{Config: "foo", Priority: 10}},
+				},
+			},
+			expected: &frr.Config{
+				Routers:     []*frr.RouterConfig{},
+				ExtraConfig: "foo\nbar\nfoo\n",
+			},
+			err: nil,
+		},
+		{
 			name: "Neighbor with BFDProfile",
 			fromK8s: []v1beta1.FRRConfiguration{
 				{

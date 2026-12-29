@@ -751,7 +751,13 @@ func joinRawConfigs(raw []namedRawConfig) string {
 		return raw[i].Priority < raw[j].Priority
 	})
 	res := bytes.Buffer{}
-	for _, r := range raw {
+	for i, r := range raw {
+		// A block that repeats the one right before it leaves FRR with the same
+		// configuration, so it is written once. Blocks further apart are kept,
+		// because what sits between them may change what the repetition does.
+		if i > 0 && raw[i-1].Config == r.Config {
+			continue
+		}
 		res.Write([]byte(r.Config))
 		res.WriteString("\n")
 	}
