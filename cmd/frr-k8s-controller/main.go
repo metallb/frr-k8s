@@ -132,28 +132,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	namespaceSelector := cache.ByObject{
-		Field: fields.ParseSelectorOrDie(fmt.Sprintf("metadata.namespace=%s", params.namespace)),
-	}
-	// Reconciliation only reads this node's labels and FRRNodeState. Filter at
-	// the informer so each daemon avoids caching every Node in the cluster.
-	nodeSelector := cache.ByObject{
-		Field: fields.ParseSelectorOrDie(fmt.Sprintf("metadata.name=%s", params.nodeName)),
-	}
-
 	options := ctrl.Options{
 		Scheme:                 scheme,
 		HealthProbeBindAddress: params.healthProbeAddr,
-		Cache: cache.Options{
-			ByObject: map[client.Object]cache.ByObject{
-				&corev1.Secret{}:                     namespaceSelector,
-				&corev1.Pod{}:                        namespaceSelector,
-				&corev1.Node{}:                       nodeSelector,
-				&frrk8sv1beta1.FRRConfiguration{}:    namespaceSelector,
-				&frrk8sv1beta1.FRRK8sConfiguration{}: namespaceSelector,
-				&frrk8sv1beta1.FRRNodeState{}:        nodeSelector,
-			},
-		},
+		Cache:                  cacheOptions(params.namespace, params.nodeName),
 		Metrics: metricsserver.Options{
 			BindAddress:    params.metricsAddr,
 			SecureServing:  true,
@@ -279,4 +261,31 @@ func parseCIDRs(cidrs string) ([]net.IPNet, error) {
 		res = append(res, *cidr)
 	}
 	return res, nil
+}
+
+// cacheOptions scopes what the daemon caches to its namespace and its node,
+// and trims what it stores of each object.
+func cacheOptions(namespace, nodeName string) cache.Options {
+	namespaceSelector := cache.ByObject{
+		Field: fields.ParseSelectorOrDie(fmt.Sprintf("metadata.namespace=%s", namespace)),
+	}
+	// Reconciliation only reads this node's labels and FRRNodeState. Filter at
+	// the informer so each daemon avoids caching every Node in the cluster.
+	nodeSelector := cache.ByObject{
+		Field: fields.ParseSelectorOrDie(fmt.Sprintf("metadata.name=%s", nodeName)),
+	}
+
+	return cache.Options{
+		// Nothing here reads managed fields, and they are a sizeable part of
+		// every cached object.
+		DefaultTransform: cache.TransformStripManagedFields(),
+		ByObject: map[client.Object]cache.ByObject{
+			&corev1.Secret{}:                     namespaceSelector,
+			&corev1.Pod{}:                        namespaceSelector,
+			&corev1.Node{}:                       nodeSelector,
+			&frrk8sv1beta1.FRRConfiguration{}:    namespaceSelector,
+			&frrk8sv1beta1.FRRK8sConfiguration{}: namespaceSelector,
+			&frrk8sv1beta1.FRRNodeState{}:        nodeSelector,
+		},
+	}
 }
